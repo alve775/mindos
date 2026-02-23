@@ -1,0 +1,59 @@
+"use server"
+
+import { createClient } from "@/utils/supabase/server"
+import { revalidatePath } from "next/cache"
+import { checkinSchema } from "@/lib/validations"
+import { recomputeDailyMetrics } from "@/lib/cognitive"
+import { format } from "date-fns"
+
+export async function createCheckin(formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  
+  if (!user) {
+    return { error: "Unauthorized" }
+  }
+
+  const rawData = {
+    mood: formData.get("mood"),
+    stress: formData.get("stress"),
+    energy: formData.get("energy"),
+    sleep_hours: formData.get("sleep_hours"),
+    anxiety: formData.get("anxiety"),
+    tags: formData.get("tags"),
+  }
+
+  const parsed = checkinSchema.safeParse(rawData)
+  if (!parsed.success) {
+    return { error: parsed.error.message }
+  }
+
+  const date = format(new Date(), "yyyy-MM-dd")
+  
+  // Transform tags to array if string
+  const tagsArray = parsed.data.tags 
+    ? parsed.data.tags.split(",").map(t => t.trim()).filter(Boolean) 
+    : []
+
+  const { error } = await supabase.from("daily_checkins").upsert({
+    user_id: user.id,
+    date,
+    mood: parsed.data.mood,
+    stress: parsed.data.stress,
+    energy: parsed.data.energy,
+    sleep_hours: parsed.data.sleep_hours,
+    anxiety: parsed.data.anxiety || null,
+    tags: tagsArray
+  }, { onConflict: 'user_id, date' })
+
+  if (error) {
+    return { error: error.message }
+  }
+
+  // Recompute metrics
+  await recomputeDailyMetrics(user.id, date)
+
+  revalidatePath("/")
+  revalidatePath("/insights")
+  return { success: true }
+}

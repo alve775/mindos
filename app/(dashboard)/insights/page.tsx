@@ -1,0 +1,55 @@
+
+import { createClient } from "@/utils/supabase/server"
+import { InsightsView } from "@/components/insights/insights-view"
+import { subDays, format } from "date-fns"
+
+export default async function InsightsPage() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  
+  if (!user) return <div>Please login</div>
+
+  const today = new Date()
+  const last30Days = subDays(today, 30)
+  const last30DaysStr = format(last30Days, "yyyy-MM-dd")
+
+  // Fetch Checkins
+  const { data: checkins } = await supabase
+    .from("daily_checkins")
+    .select("date, mood, stress, sleep_hours, energy")
+    .eq("user_id", user.id)
+    .gte("date", last30DaysStr)
+    .order("date", { ascending: true })
+
+  // Fetch Metrics
+  const { data: metrics } = await supabase
+    .from("computed_daily_metrics")
+    .select("date, load_score, total_focus_minutes")
+    .eq("user_id", user.id)
+    .gte("date", last30DaysStr)
+    .order("date", { ascending: true })
+
+  // Merge Data
+  // Create a map of date -> data
+  const dataMap = new Map()
+
+  // Initialize with last 30 days empty? Optional, but good for charts.
+  // For MVP, just use available data points.
+  
+  checkins?.forEach(c => {
+      if (!dataMap.has(c.date)) dataMap.set(c.date, {})
+      Object.assign(dataMap.get(c.date), c)
+  })
+
+  metrics?.forEach(m => {
+      if (!dataMap.has(m.date)) dataMap.set(m.date, {})
+      Object.assign(dataMap.get(m.date), m)
+  })
+
+  const mergedData = Array.from(dataMap.entries()).map(([date, values]) => ({
+      date,
+      ...values
+  })).sort((a, b) => a.date.localeCompare(b.date))
+
+  return <InsightsView data={mergedData} />
+}
