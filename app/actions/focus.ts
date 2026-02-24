@@ -2,11 +2,23 @@
 
 import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
-import { focusSessionSchema, focusSessionCompleteSchema } from "@/lib/validations"
 import { recomputeDailyMetrics } from "@/lib/cognitive"
 import { format } from "date-fns"
 
-export async function createFocusSession(data: any) {
+type FocusSessionPayload = {
+    task_id?: string | null
+    start_time: string
+    end_time: string
+    planned_minutes: number
+    actual_minutes: number
+    distraction_count: number
+    perceived_difficulty: number
+    perceived_focus: number
+    break_count: number
+    notes?: string | null
+}
+
+export async function createFocusSession(data: FocusSessionPayload) {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 

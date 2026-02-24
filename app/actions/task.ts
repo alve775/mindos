@@ -4,6 +4,17 @@ import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
 import { taskSchema } from "@/lib/validations"
 
+type TaskStatus = "todo" | "doing" | "done"
+
+type TaskUpdate = {
+    title?: string
+    category?: string | null
+    priority?: number
+    due_date?: string | null
+    estimated_minutes?: number | null
+    status?: TaskStatus
+}
+
 export async function createTask(formData: FormData) {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
@@ -39,7 +50,7 @@ export async function createTask(formData: FormData) {
     return { success: true }
 }
 
-export async function toggleTaskStatus(taskId: string, currentStatus: string) {
+export async function toggleTaskStatus(taskId: string, currentStatus: TaskStatus) {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 
@@ -58,7 +69,7 @@ export async function toggleTaskStatus(taskId: string, currentStatus: string) {
     return { success: true }
 }
 
-export async function updateTask(id: string, updates: any) {
+export async function updateTask(id: string, updates: TaskUpdate) {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 

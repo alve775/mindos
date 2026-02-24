@@ -7,12 +7,12 @@ export default function DashboardLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row">
+    <div className="relative flex min-h-screen flex-col lg:flex-row bg-app-gradient">
       {/* Mobile Header */}
       <Header />
 
       {/* Desktop Sidebar */}
-      <div className="hidden border-r bg-muted/40 lg:block lg:w-64 lg:shrink-0">
+      <div className="hidden border-r bg-white/60 backdrop-blur supports-[backdrop-filter]:bg-white/40 dark:bg-muted/30 lg:block lg:w-64 lg:shrink-0">
         <Sidebar className="h-full" />
       </div>
 

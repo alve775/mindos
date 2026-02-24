@@ -2,7 +2,6 @@
 
 import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
-import { journalSchema } from "@/lib/validations"
 import { format } from "date-fns"
 
 export async function createJournalEntry(content: string) {

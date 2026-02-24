@@ -39,7 +39,8 @@ export default async function Signup({
     })
 
     if (error) {
-      return redirect("/signup?message=Could not authenticate user")
+      console.error("Signup Error:", error.message)
+      return redirect(`/signup?message=Error: ${encodeURIComponent(error.message)}`)
     }
 
     return redirect("/login?message=Check email to continue sign in process")

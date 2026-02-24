@@ -5,18 +5,21 @@ import { JournalView } from "@/components/journal/journal-view"
 export default async function JournalPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; days?: string }>
+  searchParams: Promise<{ q?: string; days?: string; new?: string }>
 }) {
-  const { q } = await searchParams
+  const { q, new: isNew } = await searchParams
+  const authDisabled =
+    process.env.AUTH_DISABLED === "true" ||
+    process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   
-  if (!user) return <div>Please login</div>
+  if (!user && !authDisabled) return <div>Please login</div>
 
   let query = supabase
     .from("journal_entries")
     .select("*")
-    .eq("user_id", user.id)
+    .eq("user_id", user?.id)
     .order("entry_date", { ascending: false })
     .order("created_at", { ascending: false })
 
@@ -26,7 +29,7 @@ export default async function JournalPage({
     query = query.ilike('content', `%${q}%`)
   }
 
-  const { data: entries } = await query
+  const { data: entries } = user ? await query : { data: [] }
 
-  return <JournalView initialEntries={entries || []} />
+  return <JournalView initialEntries={entries || []} autoNew={isNew === "1"} />
 }

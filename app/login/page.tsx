@@ -1,6 +1,5 @@
 
 import Link from "next/link"
-import { headers } from "next/headers"
 import { createClient } from "@/utils/supabase/server"
 import { redirect } from "next/navigation"
 
@@ -20,6 +19,12 @@ export default async function Login({
 }: {
   searchParams: Promise<{ message: string }>
 }) {
+  const authDisabled =
+    process.env.AUTH_DISABLED === "true" ||
+    process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  if (authDisabled) {
+    redirect("/")
+  }
   const { message } = await searchParams
 
   const signIn = async (formData: FormData) => {
@@ -27,18 +32,28 @@ export default async function Login({
 
     const email = formData.get("email") as string
     const password = formData.get("password") as string
-    const supabase = await createClient()
+    try {
+      const supabase = await createClient()
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      })
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
+      if (error) {
+        return redirect("/login?message=Could not authenticate user")
+      }
 
-    if (error) {
-      return redirect("/login?message=Could not authenticate user")
+      return redirect("/")
+    } catch (err: unknown) {
+      if (err instanceof Error && err.message === 'NEXT_REDIRECT') {
+        throw err;
+      }
+      console.error("Login Error:", err)
+      const errMessage = err instanceof Error ? err.message : String(err)
+      return redirect(
+        `/login?message=Supabase connection failed. Details: ${encodeURIComponent(errMessage)}`
+      )
     }
-
-    return redirect("/")
   }
 
   return (

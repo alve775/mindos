@@ -1,24 +1,36 @@
 "use client"
 
-import { Checkbox } from "@/components/ui/checkbox" 
-// Checkbox is missing. Need to create it.
 import { toggleTaskStatus } from "@/app/actions/task"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
+import { toggleTaskStatusLocal } from "@/lib/dataStore"
 
 // I'll implement a simple Checkbox here or just use a Button for now if Checkbox is missing.
 // I'll create Checkbox component in next step.
 
 import { cn } from "@/lib/utils"
 
-function TaskItem({ task }: { task: any }) {
+type TaskListItem = {
+  id: string
+  title: string
+  status: "todo" | "doing" | "done"
+  priority: number
+  category?: string | null
+}
+
+function TaskItem({ task }: { task: TaskListItem }) {
   async function handleToggle() {
-    const result = await toggleTaskStatus(task.id, task.status)
-    if (result.error) {
-        toast.error(result.error)
-    } else {
-        toast.success("Task updated")
+    const guest =
+      process.env.NEXT_PUBLIC_AUTH_DISABLED === "true" ||
+      false
+    if (guest) {
+      toggleTaskStatusLocal(task.id)
+      toast.success("Task updated")
+      return
     }
+    const result = await toggleTaskStatus(task.id, task.status)
+    if (result.error) toast.error(result.error)
+    else toast.success("Task updated")
   }
 
   return (
@@ -42,7 +54,7 @@ function TaskItem({ task }: { task: any }) {
   )
 }
 
-export function TaskList({ tasks }: { tasks: any[] }) {
+export function TaskList({ tasks }: { tasks: TaskListItem[] }) {
     if (tasks.length === 0) {
         return <div className="text-sm text-muted-foreground">No tasks for today. Great job!</div>
     }
