@@ -4,30 +4,35 @@ import { InsightsView } from "@/components/insights/insights-view"
 import { subDays, format } from "date-fns"
 
 export default async function InsightsPage() {
+  const authDisabled =
+    process.env.AUTH_DISABLED === "true" ||
+    process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   
-  if (!user) return <div>Please login</div>
+  if (!user && !authDisabled) return <div>Please login</div>
 
   const today = new Date()
   const last30Days = subDays(today, 30)
   const last30DaysStr = format(last30Days, "yyyy-MM-dd")
 
-  // Fetch Checkins
-  const { data: checkins } = await supabase
-    .from("daily_checkins")
-    .select("date, mood, stress, sleep_hours, energy")
-    .eq("user_id", user.id)
-    .gte("date", last30DaysStr)
-    .order("date", { ascending: true })
+  const { data: checkins } = user
+    ? await supabase
+        .from("daily_checkins")
+        .select("date, mood, stress, sleep_hours, energy")
+        .eq("user_id", user.id)
+        .gte("date", last30DaysStr)
+        .order("date", { ascending: true })
+    : { data: [] }
 
-  // Fetch Metrics
-  const { data: metrics } = await supabase
-    .from("computed_daily_metrics")
-    .select("date, load_score, total_focus_minutes")
-    .eq("user_id", user.id)
-    .gte("date", last30DaysStr)
-    .order("date", { ascending: true })
+  const { data: metrics } = user
+    ? await supabase
+        .from("computed_daily_metrics")
+        .select("date, load_score, total_focus_minutes")
+        .eq("user_id", user.id)
+        .gte("date", last30DaysStr)
+        .order("date", { ascending: true })
+    : { data: [] }
 
   // Merge Data
   // Create a map of date -> data
@@ -51,5 +56,5 @@ export default async function InsightsPage() {
       ...values
   })).sort((a, b) => a.date.localeCompare(b.date))
 
-  return <InsightsView data={mergedData} />
+  return <InsightsView data={mergedData} guestMode={authDisabled} />
 }

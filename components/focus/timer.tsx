@@ -1,51 +1,133 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useSyncExternalStore, useCallback } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
+import { Card, CardContent } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { toast } from "sonner"
+import { Checkbox } from "@/components/ui/checkbox"
 import { createFocusSession } from "@/app/actions/focus"
-import { Play, Pause, Square, SkipForward } from "lucide-react"
+import { Pause, Play, RefreshCw } from "lucide-react"
+import { deleteSessionLocal, getSettings, incrementDistractionLocal, listTasks, startSessionLocal, subscribe, completeSessionLocal } from "@/lib/dataStore"
+import type { Task as GuestTask } from "@/lib/dataStore"
 
-export function FocusTimer({ tasks }: { tasks: any[] }) {
-  const [timeLeft, setTimeLeft] = useState(25 * 60)
-  const [duration, setDuration] = useState(25 * 60) // Target duration
-  const [isRunning, setIsRunning] = useState(false)
+type FocusTask = {
+  id: string
+  title: string
+}
+
+type SessionType = "focus" | "short" | "long"
+
+export function FocusTimer({ tasks, autoStart }: { tasks: FocusTask[]; autoStart?: boolean }) {
+  const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  const settings = useSyncExternalStore(subscribe, getSettings, getSettings)
+  const EMPTY_TASKS: GuestTask[] = []
+  const guestTasks = useSyncExternalStore(subscribe, listTasks, () => EMPTY_TASKS)
+  const taskOptions = guest ? guestTasks.map(t => ({ id: t.id, title: t.title })) : tasks
+
+  const [sessionType, setSessionType] = useState<SessionType>("focus")
+  const baseMinutes = settings.pomodoro?.focus ?? 25
+  const [durationMinutes, setDurationMinutes] = useState(baseMinutes)
+  const [timeLeft, setTimeLeft] = useState(baseMinutes * 60)
+  const initialStart = autoStart ? new Date() : null
+  const [isRunning, setIsRunning] = useState(Boolean(autoStart))
   const [taskId, setTaskId] = useState<string>("none")
-  const [startTime, setStartTime] = useState<Date | null>(null)
-  
-  // Session tracking
+  const [startTime, setStartTime] = useState<Date | null>(initialStart)
   const [distractions, setDistractions] = useState(0)
-  const [breaks, setBreaks] = useState(0) // Logic for breaks not fully implemented in UI, just a counter
-  
-  const [showCompleteModal, setShowCompleteModal] = useState(false)
-  
-  // Completion form
-  const [difficulty, setDifficulty] = useState(5)
-  const [focusRating, setFocusRating] = useState(5)
   const [notes, setNotes] = useState("")
+  const [sessionId, setSessionId] = useState<string | null>(() => {
+    if (!autoStart || !guest || !initialStart) return null
+    const created = startSessionLocal({
+      startTime: initialStart.toISOString(),
+      durationMinutes: baseMinutes,
+      type: "focus",
+      taskId: undefined,
+      notes: "",
+    })
+    return created.id
+  })
+  const [completed, setCompleted] = useState(false)
+  const [autoBreak, setAutoBreak] = useState(false)
 
   const timerRef = useRef<NodeJS.Timeout | null>(null)
 
-  useEffect(() => {
-    if (isRunning && timeLeft > 0) {
-      timerRef.current = setInterval(() => {
-        setTimeLeft((prev) => prev - 1)
-      }, 1000)
-    } else if (timeLeft === 0 && isRunning) {
-      // Timer finished naturally
-      handleStop()
+  const handleStart = useCallback(() => {
+    if (isRunning) return
+    setCompleted(false)
+    const now = new Date()
+    setIsRunning(true)
+    setStartTime(now)
+    if (guest) {
+      const created = startSessionLocal({
+        startTime: now.toISOString(),
+        durationMinutes,
+        type: sessionType,
+        taskId: taskId === "none" ? undefined : taskId,
+        notes,
+      })
+      setSessionId(created.id)
     }
-    
+  }, [isRunning, guest, durationMinutes, sessionType, taskId, notes])
+
+  useEffect(() => {
+    if (!isRunning) return
+
+    timerRef.current = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          if (timerRef.current) clearInterval(timerRef.current)
+          setIsRunning(false)
+          setCompleted(true)
+          const endTime = new Date().toISOString()
+          if (guest && sessionId) {
+            completeSessionLocal(sessionId, endTime)
+          } else if (!guest && startTime) {
+            const actualMinutes = Math.round((durationMinutes * 60 - prev) / 60)
+            createFocusSession({
+              task_id: taskId === "none" ? null : taskId,
+              start_time: startTime.toISOString(),
+              end_time: endTime,
+              planned_minutes: durationMinutes,
+              actual_minutes: Math.max(1, actualMinutes),
+              distraction_count: distractions,
+              perceived_difficulty: 5,
+              perceived_focus: 5,
+              break_count: 0,
+              notes,
+            })
+          }
+          if (autoBreak && sessionType === "focus") {
+            const nextMinutes = settings.pomodoro?.short ?? 5
+            setSessionType("short")
+            setDurationMinutes(nextMinutes)
+            setTimeLeft(nextMinutes * 60)
+            setIsRunning(true)
+            setStartTime(new Date())
+            setDistractions(0)
+            setCompleted(false)
+            if (guest) {
+              const created = startSessionLocal({
+                startTime: new Date().toISOString(),
+                durationMinutes: nextMinutes,
+                type: "short",
+                taskId: taskId === "none" ? undefined : taskId,
+                notes,
+              })
+              setSessionId(created.id)
+            }
+          }
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [isRunning, timeLeft])
+  }, [isRunning, guest, sessionId, startTime, durationMinutes, taskId, notes, distractions, autoBreak, sessionType, settings])
+
 
   function formatTime(seconds: number) {
     const m = Math.floor(seconds / 60)
@@ -53,73 +135,45 @@ export function FocusTimer({ tasks }: { tasks: any[] }) {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
   }
 
-  function handleStart() {
-    if (!isRunning) {
-        setIsRunning(true)
-        if (!startTime) setStartTime(new Date())
+  function setType(type: SessionType) {
+    const minutes =
+      type === "focus"
+        ? settings.pomodoro?.focus ?? 25
+        : type === "short"
+          ? settings.pomodoro?.short ?? 5
+          : settings.pomodoro?.long ?? 15
+    setSessionType(type)
+    setDurationMinutes(minutes)
+    setTimeLeft(minutes * 60)
+    setIsRunning(false)
+    setStartTime(null)
+    setDistractions(0)
+    setCompleted(false)
+    if (sessionId) {
+      deleteSessionLocal(sessionId)
+      setSessionId(null)
     }
   }
 
   function handlePause() {
     setIsRunning(false)
-    // Maybe count breaks here?
-    setBreaks(b => b + 1)
   }
 
-  function handleStop() {
+  function handleReset() {
     setIsRunning(false)
-    if (timerRef.current) clearInterval(timerRef.current)
-    setShowCompleteModal(true)
-  }
-  
-  function handlePreset(minutes: number) {
-      setDuration(minutes * 60)
-      setTimeLeft(minutes * 60)
-      setIsRunning(false)
-      setStartTime(null)
-      setDistractions(0)
-      setBreaks(0)
+    setTimeLeft(durationMinutes * 60)
+    setStartTime(null)
+    setDistractions(0)
+    setCompleted(false)
+    if (sessionId) {
+      deleteSessionLocal(sessionId)
+      setSessionId(null)
+    }
   }
 
-  async function saveSession() {
-      if (!startTime) return
-
-      const endTime = new Date()
-      // Calculate actual minutes spent (could be derived from start/end, but simple logic: Duration - TimeLeft)
-      // Wait, if I paused, start/end diff is longer.
-      // Actual focus time is Duration - TimeLeft (if finished, TimeLeft is 0).
-      // But we shouldn't punish for pausing? 
-      // Requirements say "actual_minutes". 
-      // Let's use (duration - timeLeft) / 60.
-      
-      const actualMinutes = Math.round((duration - timeLeft) / 60)
-      const plannedMinutes = Math.round(duration / 60)
-      
-      const sessionData = {
-          task_id: taskId === "none" ? null : taskId,
-          start_time: startTime.toISOString(),
-          end_time: endTime.toISOString(),
-          planned_minutes: plannedMinutes,
-          actual_minutes: Math.max(1, actualMinutes), // At least 1 min
-          distraction_count: distractions,
-          perceived_difficulty: difficulty,
-          perceived_focus: focusRating,
-          break_count: breaks,
-          notes: notes
-      }
-      
-      const result = await createFocusSession(sessionData)
-      if (result.success) {
-          toast.success("Session saved!")
-          setShowCompleteModal(false)
-          // Reset
-          handlePreset(25)
-          setDifficulty(5)
-          setFocusRating(5)
-          setNotes("")
-      } else {
-          toast.error(result.error)
-      }
+  function handleDistraction() {
+    setDistractions(d => d + 1)
+    if (guest && sessionId) incrementDistractionLocal(sessionId)
   }
 
   return (
@@ -130,11 +184,10 @@ export function FocusTimer({ tasks }: { tasks: any[] }) {
                     {formatTime(timeLeft)}
                 </div>
                 
-                <div className="flex justify-center gap-2">
-                    <Button variant="outline" onClick={() => handlePreset(25)}>25m</Button>
-                    <Button variant="outline" onClick={() => handlePreset(50)}>50m</Button>
-                    {/* Check if Input works as inline */}
-                     {/* Custom input logic simplified */}
+                <div className="flex flex-wrap justify-center gap-2">
+                    <Button variant={sessionType === "focus" ? "default" : "outline"} onClick={() => setType("focus")}>Focus</Button>
+                    <Button variant={sessionType === "short" ? "default" : "outline"} onClick={() => setType("short")}>Short break</Button>
+                    <Button variant={sessionType === "long" ? "default" : "outline"} onClick={() => setType("long")}>Long break</Button>
                 </div>
 
                 <div className="max-w-xs mx-auto space-y-2">
@@ -145,9 +198,19 @@ export function FocusTimer({ tasks }: { tasks: any[] }) {
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value="none">No specific task</SelectItem>
-                            {tasks.map(t => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
+                            {taskOptions.map(t => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
                         </SelectContent>
                     </Select>
+                </div>
+
+                <div className="max-w-md mx-auto space-y-2">
+                    <Label className="text-left block">What are you working on?</Label>
+                    <Textarea value={notes} onChange={e => setNotes(e.target.value)} />
+                </div>
+
+                <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                    <Checkbox checked={autoBreak} onCheckedChange={(v) => setAutoBreak(Boolean(v))} />
+                    <span>Auto-start break</span>
                 </div>
 
                 <div className="flex justify-center gap-4">
@@ -160,74 +223,20 @@ export function FocusTimer({ tasks }: { tasks: any[] }) {
                             <Pause className="mr-2 h-4 w-4" /> Pause
                         </Button>
                     )}
-                    <Button size="lg" variant="destructive" onClick={handleStop} disabled={!startTime}>
-                        <Square className="mr-2 h-4 w-4" /> Stop
+                    <Button size="lg" variant="outline" onClick={handleReset}>
+                        <RefreshCw className="mr-2 h-4 w-4" /> Reset
                     </Button>
                 </div>
                 
-                {isRunning && (
-                    <Button variant="ghost" size="sm" onClick={() => setDistractions(d => d + 1)}>
-                        Log Distraction ({distractions})
-                    </Button>
+                <Button variant="ghost" size="sm" onClick={handleDistraction}>
+                    Distraction ({distractions})
+                </Button>
+
+                {completed && (
+                  <div className="text-sm font-medium text-green-600">Session completed 🎉</div>
                 )}
            </CardContent>
        </Card>
-
-       <Dialog open={showCompleteModal} onOpenChange={setShowCompleteModal}>
-           <DialogContent>
-               <DialogHeader>
-                   <DialogTitle>Session Complete</DialogTitle>
-               </DialogHeader>
-               <div className="space-y-4 py-4">
-                   <div className="grid grid-cols-2 gap-4">
-                       <div className="space-y-2">
-                           <Label>Distractions</Label>
-                           <Input 
-                                type="number" 
-                                value={distractions} 
-                                onChange={e => setDistractions(parseInt(e.target.value))} 
-                           />
-                       </div>
-                       <div className="space-y-2">
-                           <Label>Breaks</Label>
-                           <Input 
-                                type="number" 
-                                value={breaks} 
-                                onChange={e => setBreaks(parseInt(e.target.value))} 
-                           />
-                       </div>
-                   </div>
-                   <div className="space-y-2">
-                       <Label>Focus Rating (1-10)</Label>
-                       <Input 
-                            type="number" 
-                            min="1" max="10"
-                            value={focusRating} 
-                            onChange={e => setFocusRating(parseInt(e.target.value))} 
-                       />
-                   </div>
-                   <div className="space-y-2">
-                       <Label>Difficulty (1-10)</Label>
-                       <Input 
-                            type="number" 
-                            min="1" max="10"
-                            value={difficulty} 
-                            onChange={e => setDifficulty(parseInt(e.target.value))} 
-                       />
-                   </div>
-                   <div className="space-y-2">
-                       <Label>Notes</Label>
-                       <Textarea 
-                            value={notes} 
-                            onChange={e => setNotes(e.target.value)} 
-                       />
-                   </div>
-               </div>
-               <DialogFooter>
-                   <Button onClick={saveSession}>Save Session</Button>
-               </DialogFooter>
-           </DialogContent>
-       </Dialog>
     </div>
   )
 }

@@ -3,11 +3,18 @@
 import { useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Slider } from "@/components/ui/slider"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { createCheckin } from "@/app/actions/checkin"
 import { toast } from "sonner"
+import { upsertTodayCheckin } from "@/lib/dataStore"
+
+type CheckinData = {
+  mood?: number | null
+  stress?: number | null
+  energy?: number | null
+  sleep_hours?: number | null
+}
 // Slider component was not manually created, I need to check if I need to create it.
 // I installed dependencies for slider? No, I didn't see slider in my install list.
 // I will need to create slider component or use inputs for now.
@@ -16,11 +23,23 @@ import { toast } from "sonner"
 // I'll skip slider for now and use Select or Input for speed, or create Slider.
 // Let's use Input type="range" or just custom styled input.
 
-export function CheckinCard({ initialData }: { initialData: any }) {
+export function CheckinCard({ initialData, onSaved }: { initialData?: CheckinData | null, onSaved?: () => void }) {
   const [loading, setLoading] = useState(false)
   
   async function handleSubmit(formData: FormData) {
     setLoading(true)
+    const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+    if (guest) {
+      const mood = Number(formData.get("mood"))
+      const energy = Number(formData.get("energy"))
+      const stress = Number(formData.get("stress"))
+      const sleepHours = Number(formData.get("sleep_hours"))
+      upsertTodayCheckin({ mood, energy, stress, sleepHours })
+      setLoading(false)
+      toast.success("Check-in saved!")
+      onSaved?.()
+      return
+    }
     const result = await createCheckin(formData)
     setLoading(false)
 
@@ -28,11 +47,12 @@ export function CheckinCard({ initialData }: { initialData: any }) {
       toast.error(result.error)
     } else {
       toast.success("Check-in saved!")
+      onSaved?.()
     }
   }
 
   return (
-    <Card>
+    <Card className="bg-white/70 dark:bg-muted/40 backdrop-blur supports-[backdrop-filter]:bg-white/50">
       <CardHeader>
         <CardTitle>Daily Check-in</CardTitle>
         <CardDescription>How are you feeling today?</CardDescription>
@@ -84,7 +104,7 @@ export function CheckinCard({ initialData }: { initialData: any }) {
                  type="number" 
                  step="0.1"
                  min="0" 
-                 max="24" 
+                 max="12" 
                  defaultValue={initialData?.sleep_hours ?? 7} 
                  required 
               />

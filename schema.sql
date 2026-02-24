@@ -1,6 +1,50 @@
 -- Enable UUID extension
 create extension if not exists "uuid-ossp";
 
+-- 0. Users (Public Profile Data)
+create table users (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null,
+  full_name text,
+  avatar_url text,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
+-- Trigger to automatically create a user profile when a new user signs up in Supabase Auth
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  insert into public.users (id, email, full_name, avatar_url)
+  values (
+    new.id, 
+    new.email,
+    new.raw_user_meta_data->>'full_name',
+    new.raw_user_meta_data->>'avatar_url'
+  );
+  return new;
+end;
+$$;
+
+-- Trigger the function every time a user is created
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();
+
+-- Enable RLS on users table
+alter table users enable row level security;
+
+create policy "Users can view their own profile"
+  on users for select
+  using (auth.uid() = id);
+
+create policy "Users can update their own profile"
+  on users for update
+  using (auth.uid() = id);
+
 -- 1. Daily Check-ins
 create table daily_checkins (
   id uuid primary key default gen_random_uuid(),
