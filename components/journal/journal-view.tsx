@@ -11,6 +11,7 @@ import { toast } from "sonner"
 import { addJournalEntry, deleteJournalEntryLocal, listJournal, subscribe, updateJournalEntryLocal } from "@/lib/dataStore"
 import type { JournalEntry as GuestJournal } from "@/lib/dataStore"
 import { cn } from "@/lib/utils"
+import { BookOpen, Flame, Pencil, Plus, Trash2, Save, Heart } from "lucide-react"
 
 interface JournalViewProps {
   initialEntries: Array<{
@@ -106,93 +107,158 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-fade-in-up">
+      {/* Header */}
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-3xl font-bold">Journal</h1>
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Journal</h1>
+          <p className="text-muted-foreground mt-1">Reflect on your thoughts and feelings.</p>
+        </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={clearEditor}>New Entry</Button>
-          <Button onClick={handleSave}>Save Entry</Button>
+          <Button variant="outline" onClick={clearEditor} className="rounded-xl">
+            <Plus className="mr-2 h-4 w-4" />
+            New Entry
+          </Button>
+          <Button onClick={handleSave} className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">
+            <Save className="mr-2 h-4 w-4" />
+            Save
+          </Button>
         </div>
       </div>
 
+      {/* Stats */}
       <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Entries this week</CardTitle>
-            <CardDescription>{stats.weekCount}</CardDescription>
-          </CardHeader>
+        <Card className="glass card-hover">
+          <CardContent className="pt-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">This Week</p>
+                <p className="text-3xl font-bold mt-1">{stats.weekCount}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-primary/10">
+                <BookOpen className="w-5 h-5 text-primary" />
+              </div>
+            </div>
+          </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Streak (days)</CardTitle>
-            <CardDescription>{stats.streak}</CardDescription>
-          </CardHeader>
+        <Card className="glass card-hover">
+          <CardContent className="pt-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">Streak</p>
+                <p className="text-3xl font-bold mt-1">
+                  {stats.streak}
+                  <span className="text-base font-normal text-muted-foreground ml-1">days</span>
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-amber-500/10">
+                <Flame className="w-5 h-5 text-amber-500" />
+              </div>
+            </div>
+          </CardContent>
         </Card>
       </div>
 
+      {/* Main Content */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-1 space-y-3">
+        {/* Entry List */}
+        <div className="lg:col-span-1 space-y-2">
           {sorted.length === 0 && (
-            <Card>
-              <CardContent className="py-10 text-center text-muted-foreground">
-                No journal entries yet. Write your first one.
+            <Card className="glass">
+              <CardContent className="py-10 text-center">
+                <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto mb-3">
+                  <Pencil className="w-6 h-6 text-primary" />
+                </div>
+                <p className="text-sm font-medium text-muted-foreground">No journal entries yet.</p>
+                <p className="text-xs text-muted-foreground/70 mt-1">Write your first one above.</p>
               </CardContent>
             </Card>
           )}
           {sorted.map(entry => (
             <Card
               key={entry.id}
-              className={cn("cursor-pointer", selectedId === entry.id && "border-primary")}
+              className={cn(
+                "cursor-pointer glass card-hover transition-all duration-200",
+                selectedId === entry.id && "ring-2 ring-primary/50 border-primary/30"
+              )}
               onClick={() => loadEntry(entry.id)}
             >
-              <CardHeader>
-                <CardTitle className="text-base">
+              <CardContent className="py-4 px-4">
+                <p className="font-medium text-sm truncate">
                   {entry.title || "Untitled"}
-                </CardTitle>
-                <CardDescription>
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
                   {format(new Date(entry.createdAt), "MMM d, yyyy")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="text-sm text-muted-foreground">
-                {entry.body.slice(0, 80)}{entry.body.length > 80 ? "…" : ""}
+                </p>
+                <p className="text-xs text-muted-foreground/70 mt-2 line-clamp-2">
+                  {entry.body.slice(0, 80)}{entry.body.length > 80 ? "…" : ""}
+                </p>
               </CardContent>
             </Card>
           ))}
         </div>
 
+        {/* Editor */}
         <div className="lg:col-span-2">
-          <Card>
+          <Card className="glass">
             <CardHeader>
-              <CardTitle>Editor</CardTitle>
-              <CardDescription>
-                {selectedId ? "Editing entry" : "New entry"}
-              </CardDescription>
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-lg bg-primary/10">
+                  <Pencil className="h-4 w-4 text-primary" />
+                </div>
+                <div>
+                  <CardTitle>{selectedId ? "Editing Entry" : "New Entry"}</CardTitle>
+                  <CardDescription>Let your thoughts flow freely.</CardDescription>
+                </div>
+              </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Input placeholder="Title (optional)" value={title} onChange={e => setTitle(e.target.value)} />
-              </div>
-              <div className="space-y-2">
-                <Textarea
-                  placeholder="Write your thoughts..."
-                  value={body}
-                  onChange={e => setBody(e.target.value)}
-                  className="min-h-[200px]"
-                />
-              </div>
+              <Input
+                placeholder="Title (optional)"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                className="rounded-xl text-base font-medium border-0 bg-muted/30 focus:bg-muted/50 transition-colors"
+              />
+              <Textarea
+                placeholder="Write your thoughts..."
+                value={body}
+                onChange={e => setBody(e.target.value)}
+                className="min-h-[240px] rounded-xl border-0 bg-muted/30 focus:bg-muted/50 transition-colors resize-none text-sm leading-relaxed"
+              />
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Input placeholder="Tags (comma-separated)" value={tags} onChange={e => setTags(e.target.value)} />
-                </div>
-                <div className="space-y-2">
-                  <Input type="number" min="1" max="10" placeholder="Mood (1-10)" value={mood} onChange={e => setMood(e.target.value)} />
+                <Input
+                  placeholder="Tags (comma-separated)"
+                  value={tags}
+                  onChange={e => setTags(e.target.value)}
+                  className="rounded-xl border-0 bg-muted/30"
+                />
+                <div className="relative">
+                  <Heart className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    type="number"
+                    min="1"
+                    max="10"
+                    placeholder="Mood (1-10)"
+                    value={mood}
+                    onChange={e => setMood(e.target.value)}
+                    className="rounded-xl border-0 bg-muted/30 pl-9"
+                  />
                 </div>
               </div>
-              <div className="flex gap-2">
-                <Button onClick={handleSave}>Save Entry</Button>
-                <Button variant="outline" onClick={clearEditor}>New Entry</Button>
-                <Button variant="destructive" onClick={handleDelete} disabled={!selectedId}>Delete</Button>
-                {mood && <Badge variant="secondary">Mood {mood}</Badge>}
+              <div className="flex gap-2 pt-2">
+                <Button onClick={handleSave} className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">
+                  <Save className="mr-2 h-4 w-4" />
+                  Save
+                </Button>
+                <Button variant="outline" onClick={clearEditor} className="rounded-xl">
+                  <Plus className="mr-2 h-4 w-4" />
+                  New
+                </Button>
+                <Button variant="ghost" onClick={handleDelete} disabled={!selectedId} className="rounded-xl text-destructive hover:text-destructive">
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete
+                </Button>
+                {mood && <Badge variant="secondary" className="ml-auto self-center">Mood {mood}</Badge>}
               </div>
             </CardContent>
           </Card>
