@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { createFocusSession } from "@/app/actions/focus"
-import { Pause, Play, RefreshCw } from "lucide-react"
+import { Pause, Play, RefreshCw, AlertCircle, Zap } from "lucide-react"
 import { deleteSessionLocal, getSettings, incrementDistractionLocal, listTasks, startSessionLocal, subscribe, completeSessionLocal } from "@/lib/dataStore"
 import type { Task as GuestTask } from "@/lib/dataStore"
 
@@ -176,67 +176,155 @@ export function FocusTimer({ tasks, autoStart }: { tasks: FocusTask[]; autoStart
     if (guest && sessionId) incrementDistractionLocal(sessionId)
   }
 
+  // Calculate progress for the ring
+  const totalSeconds = durationMinutes * 60
+  const progress = ((totalSeconds - timeLeft) / totalSeconds) * 100
+  const circumference = 2 * Math.PI * 140 // radius = 140
+  const strokeDashoffset = circumference - (progress / 100) * circumference
+
+  const sessionTypeConfig = {
+    focus: { label: "Focus", color: "from-primary to-[oklch(0.6_0.2_290)]" },
+    short: { label: "Short Break", color: "from-emerald-500 to-teal-500" },
+    long: { label: "Long Break", color: "from-indigo-500 to-violet-500" },
+  }
+
   return (
-    <div className="space-y-6">
-       <Card className="text-center py-10">
-           <CardContent className="space-y-6">
-                <div className="text-8xl font-bold font-mono tracking-tighter">
-                    {formatTime(timeLeft)}
-                </div>
-                
-                <div className="flex flex-wrap justify-center gap-2">
-                    <Button variant={sessionType === "focus" ? "default" : "outline"} onClick={() => setType("focus")}>Focus</Button>
-                    <Button variant={sessionType === "short" ? "default" : "outline"} onClick={() => setType("short")}>Short break</Button>
-                    <Button variant={sessionType === "long" ? "default" : "outline"} onClick={() => setType("long")}>Long break</Button>
-                </div>
+    <div className="space-y-6 max-w-2xl mx-auto">
+      <Card className="glass overflow-hidden">
+        <CardContent className="pt-10 pb-10 space-y-8">
+          {/* Timer Ring */}
+          <div className="relative w-72 h-72 mx-auto">
+            <svg className="w-full h-full -rotate-90" viewBox="0 0 300 300">
+              {/* Background circle */}
+              <circle
+                cx="150" cy="150" r="140"
+                fill="none"
+                stroke="currentColor"
+                className="text-muted/30"
+                strokeWidth="6"
+              />
+              {/* Progress circle */}
+              <circle
+                cx="150" cy="150" r="140"
+                fill="none"
+                stroke="url(#timerGradient)"
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={strokeDashoffset}
+                className="transition-all duration-1000 ease-linear"
+              />
+              <defs>
+                <linearGradient id="timerGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="oklch(0.55 0.24 270)" />
+                  <stop offset="100%" stopColor="oklch(0.6 0.2 320)" />
+                </linearGradient>
+              </defs>
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <span className={`text-6xl font-bold font-mono tracking-tighter ${isRunning ? 'animate-pulse-glow rounded-full' : ''}`}>
+                {formatTime(timeLeft)}
+              </span>
+              <span className="text-sm text-muted-foreground mt-1 font-medium">
+                {sessionTypeConfig[sessionType].label}
+              </span>
+            </div>
+          </div>
+                 
+          {/* Session Type Tabs */}
+          <div className="flex justify-center">
+            <div className="inline-flex rounded-xl bg-muted/50 p-1 gap-1">
+              {(["focus", "short", "long"] as SessionType[]).map((type) => (
+                <button
+                  key={type}
+                  onClick={() => setType(type)}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
+                    sessionType === type
+                      ? "bg-background shadow-sm text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {type === "focus" ? "Focus" : type === "short" ? "Short Break" : "Long Break"}
+                </button>
+              ))}
+            </div>
+          </div>
 
-                <div className="max-w-xs mx-auto space-y-2">
-                    <Label className="text-left block">Link to Task (Optional)</Label>
-                    <Select value={taskId} onValueChange={setTaskId} disabled={isRunning && startTime !== null}>
-                        <SelectTrigger>
-                            <SelectValue placeholder="Select a task" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="none">No specific task</SelectItem>
-                            {taskOptions.map(t => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
-                        </SelectContent>
-                    </Select>
-                </div>
+          {/* Task + Notes */}
+          <div className="max-w-sm mx-auto space-y-4">
+            <div className="space-y-2">
+              <Label className="text-xs uppercase tracking-wider text-muted-foreground">Link to Task</Label>
+              <Select value={taskId} onValueChange={setTaskId} disabled={isRunning && startTime !== null}>
+                <SelectTrigger className="rounded-xl">
+                  <SelectValue placeholder="Select a task" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No specific task</SelectItem>
+                  {taskOptions.map(t => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
 
-                <div className="max-w-md mx-auto space-y-2">
-                    <Label className="text-left block">What are you working on?</Label>
-                    <Textarea value={notes} onChange={e => setNotes(e.target.value)} />
-                </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase tracking-wider text-muted-foreground">What are you working on?</Label>
+              <Textarea value={notes} onChange={e => setNotes(e.target.value)} className="rounded-xl resize-none" rows={2} />
+            </div>
 
-                <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-                    <Checkbox checked={autoBreak} onCheckedChange={(v) => setAutoBreak(Boolean(v))} />
-                    <span>Auto-start break</span>
-                </div>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Checkbox checked={autoBreak} onCheckedChange={(v) => setAutoBreak(Boolean(v))} />
+              <span>Auto-start break after focus</span>
+            </div>
+          </div>
 
-                <div className="flex justify-center gap-4">
-                    {!isRunning ? (
-                        <Button size="lg" onClick={handleStart} className="w-32">
-                           <Play className="mr-2 h-4 w-4" /> Start
-                        </Button>
-                    ) : (
-                        <Button size="lg" variant="secondary" onClick={handlePause} className="w-32">
-                            <Pause className="mr-2 h-4 w-4" /> Pause
-                        </Button>
-                    )}
-                    <Button size="lg" variant="outline" onClick={handleReset}>
-                        <RefreshCw className="mr-2 h-4 w-4" /> Reset
-                    </Button>
-                </div>
-                
-                <Button variant="ghost" size="sm" onClick={handleDistraction}>
-                    Distraction ({distractions})
-                </Button>
+          {/* Controls */}
+          <div className="flex items-center justify-center gap-3">
+            {!isRunning ? (
+              <Button
+                size="lg"
+                onClick={handleStart}
+                className="w-36 rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90 transition-opacity shadow-md"
+              >
+                <Play className="mr-2 h-5 w-5" /> Start
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                variant="secondary"
+                onClick={handlePause}
+                className="w-36 rounded-xl"
+              >
+                <Pause className="mr-2 h-5 w-5" /> Pause
+              </Button>
+            )}
+            <Button size="lg" variant="outline" onClick={handleReset} className="rounded-xl">
+              <RefreshCw className="mr-2 h-4 w-4" /> Reset
+            </Button>
+          </div>
+                 
+          {/* Distraction Counter */}
+          <div className="flex items-center justify-center gap-4">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleDistraction}
+              className="rounded-xl text-muted-foreground hover:text-foreground"
+            >
+              <AlertCircle className="mr-1.5 h-4 w-4" />
+              Distraction ({distractions})
+            </Button>
+          </div>
 
-                {completed && (
-                  <div className="text-sm font-medium text-green-600">Session completed 🎉</div>
-                )}
-           </CardContent>
-       </Card>
+          {/* Completed State */}
+          {completed && (
+            <div className="flex items-center justify-center gap-2 animate-fade-in-up">
+              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                <Zap className="h-4 w-4 text-emerald-500" />
+                <span className="text-sm font-medium text-emerald-600 dark:text-emerald-400">Session completed!</span>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

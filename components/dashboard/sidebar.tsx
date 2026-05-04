@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { BarChart, BookOpen, CheckSquare, Home, LogOut, Settings, Timer } from "lucide-react"
+import { BarChart, BookOpen, CheckSquare, Home, LogOut, Settings, Timer, Sparkles } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -26,50 +26,72 @@ export function Sidebar({ className }: SidebarProps) {
   const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
 
   return (
-    <div className={cn("pb-12", className)}>
-      <div className="space-y-4 py-4">
-        <div className="px-3 py-2">
-          <h2 className="mb-3 px-4 text-xl font-semibold tracking-tight">
-            MindOS
-          </h2>
-          <div className="space-y-1">
-            {sidebarItems.map((item) => (
-              <Button
-                key={item.href}
-                variant={pathname === item.href ? "secondary" : "ghost"}
-                className="w-full justify-start rounded-lg"
-                asChild
-              >
-                <Link href={item.href}>
-                  <item.icon className="mr-2 h-4 w-4" />
-                  {item.label}
-                </Link>
-              </Button>
-            ))}
+    <div className={cn("flex flex-col h-full", className)}>
+      {/* Logo */}
+      <div className="px-6 py-6">
+        <Link href="/dashboard" className="flex items-center gap-2.5 group">
+          <div className="relative flex items-center justify-center w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-[oklch(0.6_0.2_320)] shadow-md group-hover:shadow-lg transition-shadow">
+            <Sparkles className="w-5 h-5 text-white" />
           </div>
-        </div>
+          <span className="text-xl font-bold gradient-text tracking-tight">
+            MindOS
+          </span>
+        </Link>
       </div>
-      <div className="mt-auto p-4">
+
+      {/* Nav Items */}
+      <nav className="flex-1 px-3 space-y-1">
+        {sidebarItems.map((item) => {
+          const isActive = pathname === item.href || pathname.startsWith(item.href + "/")
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 group",
+                isActive
+                  ? "bg-primary/10 text-primary shadow-sm"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+              )}
+            >
+              <item.icon className={cn(
+                "h-[18px] w-[18px] transition-transform duration-200 group-hover:scale-110",
+                isActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground"
+              )} />
+              <span>{item.label}</span>
+              {isActive && (
+                <div className="ml-auto w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+              )}
+            </Link>
+          )
+        })}
+      </nav>
+
+      {/* Bottom Section */}
+      <div className="px-3 pb-6 mt-auto">
+        <div className="mb-3 mx-3 h-px bg-gradient-to-r from-transparent via-border to-transparent" />
         {guest ? (
-          <Button
-            variant="outline"
-            className="w-full justify-start text-red-500 hover:text-red-500 hover:bg-red-50 rounded-lg"
+          <button
+            className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl text-sm font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-all duration-200"
             onClick={() => {
               updateSettings({ profileName: "guest" })
               router.push("/")
             }}
           >
-            <LogOut className="mr-2 h-4 w-4" />
-            Logout
-          </Button>
+            <LogOut className="h-[18px] w-[18px]" />
+            <span>Logout</span>
+          </button>
         ) : (
           <form action={async () => {
             await signOut()
           }}>
-            <Button variant="outline" className="w-full justify-start text-red-500 hover:text-red-500 hover:bg-red-50 rounded-lg">
-              <LogOut className="mr-2 h-4 w-4" />
-              Logout
-            </Button>
+            <button
+              type="submit"
+              className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl text-sm font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-all duration-200"
+            >
+              <LogOut className="h-[18px] w-[18px]" />
+              <span>Logout</span>
+            </button>
           </form>
         )}
       </div>

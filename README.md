@@ -19,7 +19,7 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
 - **Language**: TypeScript
 - **Styling**: TailwindCSS
 - **Components**: shadcn/ui
-- **Database**: Supabase (Postgres)
+- **Database**: Supabase (Postgres)1
 - **Auth**: Supabase Auth
 - **Charts**: Recharts
 - **Validation**: Zod + React Hook Form
