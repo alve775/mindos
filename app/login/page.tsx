@@ -1,4 +1,3 @@
-
 import Link from "next/link"
 import { createClient } from "@/utils/supabase/server"
 import { redirect } from "next/navigation"
@@ -38,7 +37,7 @@ export default async function Login({
         email,
         password,
       })
-
+        
       if (error) {
         return redirect("/login?message=Could not authenticate user")
       }
