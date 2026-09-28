@@ -10,5 +10,15 @@ export default async function SettingsPage() {
     const { data: { user } } = await supabase.auth.getUser()
 
     if (!user && !authDisabled) return <div>Please login</div>
-    return <SettingsView user={user || { email: "guest" }} />
+
+    const profile = user
+      ? (await supabase.from("users").select("full_name").eq("id", user.id).maybeSingle()).data
+      : null
+
+    return (
+      <SettingsView
+        user={user ? { email: user.email, fullName: profile?.full_name ?? null } : { email: "guest" }}
+        guestMode={!user}
+      />
+    )
 }

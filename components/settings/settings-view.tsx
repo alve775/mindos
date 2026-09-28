@@ -1,6 +1,7 @@
 "use client"
 
-import { useRef, useSyncExternalStore, useState } from "react"
+import { useRef, useSyncExternalStore, useState, useTransition } from "react"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -8,22 +9,29 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "sonner"
 import { exportAll, getSettings, importAll, resetAll, subscribe, updateSettings } from "@/lib/dataStore"
+import { deleteAccount, downloadUserData, updateProfile } from "@/app/actions/settings"
 import { useTheme } from "next-themes"
 import { Download, HardDrive, Palette, Save, Timer, Trash2, Upload, User } from "lucide-react"
 
 type SettingsUser = {
   email?: string | null
+  fullName?: string | null
 }
 
-export function SettingsView({ user }: { user: SettingsUser }) {
+// Profile name and data management go to Supabase when signed in.
+// Theme, Pomodoro durations and week start stay as per-device preferences in localStorage.
+export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMode: boolean }) {
   const settings = useSyncExternalStore(subscribe, getSettings, getSettings)
-  const [localName, setLocalName] = useState(settings.profileName || "")
+  const [localName, setLocalName] = useState(
+    guestMode ? settings.profileName || "" : user.fullName || ""
+  )
+  const [pending, startTransition] = useTransition()
+  const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const { setTheme } = useTheme()
   const theme = settings.theme || "light"
 
-  function handleExport() {
-    const data = exportAll()
+  function downloadJson(data: unknown) {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
@@ -32,7 +40,33 @@ export function SettingsView({ user }: { user: SettingsUser }) {
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
+    URL.revokeObjectURL(url)
     toast.success("Export downloaded")
+  }
+
+  function handleSaveName() {
+    if (guestMode) {
+      updateSettings({ profileName: localName })
+      toast.success("Profile name updated")
+      return
+    }
+    startTransition(async () => {
+      const res = await updateProfile(localName)
+      if (res.error) toast.error(res.error)
+      else toast.success("Profile name updated")
+    })
+  }
+
+  function handleExport() {
+    if (guestMode) {
+      downloadJson(exportAll())
+      return
+    }
+    startTransition(async () => {
+      const res = await downloadUserData()
+      if (res.error) toast.error(res.error)
+      else downloadJson(res.data)
+    })
   }
 
   function handleImport(file: File) {
@@ -50,10 +84,23 @@ export function SettingsView({ user }: { user: SettingsUser }) {
   }
 
   function handleReset() {
-    if (confirm("Reset all MindOS data? This cannot be undone.")) {
-      resetAll()
-      toast.success("Data reset")
+    if (guestMode) {
+      if (confirm("Reset all MindOS data? This cannot be undone.")) {
+        resetAll()
+        toast.success("Data reset")
+      }
+      return
     }
+    if (!confirm("Delete all your MindOS data (check-ins, journal, tasks, focus sessions) and sign out? This cannot be undone.")) return
+    startTransition(async () => {
+      const res = await deleteAccount()
+      if (res.error) {
+        toast.error(res.error)
+        return
+      }
+      toast.success("Your data was deleted")
+      router.push("/login")
+    })
   }
 
   return (
@@ -72,7 +119,7 @@ export function SettingsView({ user }: { user: SettingsUser }) {
             </div>
             <div>
               <CardTitle className="text-base">Profile</CardTitle>
-              <CardDescription>Personalize your guest profile.</CardDescription>
+              <CardDescription>{guestMode ? "Personalize your guest profile." : "How MindOS addresses you."}</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -82,22 +129,17 @@ export function SettingsView({ user }: { user: SettingsUser }) {
             <div className="flex gap-2">
               <Input
                 value={localName}
-                placeholder="guest"
+                placeholder={guestMode ? "guest" : "Your name"}
                 onChange={e => setLocalName(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === 'Enter') {
-                    updateSettings({ profileName: localName })
-                    toast.success("Profile name updated")
-                  }
+                  if (e.key === 'Enter') handleSaveName()
                 }}
                 className="rounded-xl"
               />
               <Button 
                 variant="secondary" 
-                onClick={() => {
-                  updateSettings({ profileName: localName })
-                  toast.success("Profile name updated")
-                }}
+                onClick={handleSaveName}
+                disabled={pending}
                 className="rounded-xl"
               >
                 <Save className="mr-2 h-4 w-4" />
@@ -205,17 +247,17 @@ export function SettingsView({ user }: { user: SettingsUser }) {
             </div>
             <div>
               <CardTitle className="text-base">Data</CardTitle>
-              <CardDescription>Manage your local guest data.</CardDescription>
+              <CardDescription>{guestMode ? "Manage your local guest data." : "Export or delete your account data."}</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-2">
-            <Button onClick={handleExport} variant="outline" className="rounded-xl">
+            <Button onClick={handleExport} disabled={pending} variant="outline" className="rounded-xl">
               <Download className="mr-2 h-4 w-4" />
               Export
             </Button>
-            <div>
+            {guestMode && <div>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -231,12 +273,12 @@ export function SettingsView({ user }: { user: SettingsUser }) {
                 <Upload className="mr-2 h-4 w-4" />
                 Import
               </Button>
-            </div>
+            </div>}
           </div>
           <div className="pt-2">
-            <Button onClick={handleReset} variant="ghost" className="rounded-xl text-destructive hover:text-destructive hover:bg-destructive/8">
+            <Button onClick={handleReset} disabled={pending} variant="ghost" className="rounded-xl text-destructive hover:text-destructive hover:bg-destructive/8">
               <Trash2 className="mr-2 h-4 w-4" />
-              Reset all data
+              {guestMode ? "Reset all data" : "Delete all my data"}
             </Button>
           </div>
         </CardContent>

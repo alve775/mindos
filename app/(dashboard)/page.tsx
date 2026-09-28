@@ -1,6 +1,6 @@
 
 import { createClient } from "@/utils/supabase/server"
-import { format } from "date-fns"
+import { getUserToday } from "@/lib/timezone-server"
 import { DashboardView } from "@/components/dashboard/dashboard-view"
 import { redirect } from "next/navigation"
 
@@ -16,7 +16,7 @@ export default async function DashboardPage() {
     redirect("/login")
   }
 
-  const today = format(new Date(), "yyyy-MM-dd")
+  const today = await getUserToday()
 
   const checkin = user
     ? (await supabase
@@ -47,9 +47,17 @@ export default async function DashboardPage() {
         .single()).data
     : null
 
+  const profile = user
+    ? (await supabase
+        .from("users")
+        .select("full_name")
+        .eq("id", user.id)
+        .maybeSingle()).data
+    : null
+
   return (
     <DashboardView 
-      user={user || ({ email: "guest" } as { email?: string | null })} 
+      user={user ? { email: user.email, fullName: profile?.full_name ?? null } : { email: "guest" }} 
       checkin={checkin} 
       tasks={tasks || []} 
       metrics={metrics}

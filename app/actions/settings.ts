@@ -1,6 +1,31 @@
 "use server"
 
 import { createClient } from "@/utils/supabase/server"
+import { revalidatePath } from "next/cache"
+import { z } from "zod"
+
+const profileSchema = z.object({
+    full_name: z.string().trim().max(100),
+})
+
+export async function updateProfile(fullName: string) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) return { error: "Unauthorized" }
+
+    const parsed = profileSchema.safeParse({ full_name: fullName })
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid name" }
+
+    const { error } = await supabase.from("users")
+        .update({ full_name: parsed.data.full_name || null, updated_at: new Date().toISOString() })
+        .eq("id", user.id)
+
+    if (error) return { error: error.message }
+
+    revalidatePath("/", "layout")
+    return { success: true }
+}
 
 export async function downloadUserData() {
     const supabase = await createClient()
@@ -8,44 +33,46 @@ export async function downloadUserData() {
 
     if (!user) return { error: "Unauthorized" }
 
-    // Fetch all table data
-    const { data: checkins } = await supabase.from("daily_checkins").select("*").eq("user_id", user.id)
-    const { data: journals } = await supabase.from("journal_entries").select("*").eq("user_id", user.id)
-    const { data: tasks } = await supabase.from("tasks").select("*").eq("user_id", user.id)
-    const { data: sessions } = await supabase.from("focus_sessions").select("*").eq("user_id", user.id)
-    const { data: metrics } = await supabase.from("computed_daily_metrics").select("*").eq("user_id", user.id)
+    const [profile, checkins, journals, tasks, sessions, metrics] = await Promise.all([
+        supabase.from("users").select("*").eq("id", user.id).maybeSingle(),
+        supabase.from("daily_checkins").select("*").eq("user_id", user.id),
+        supabase.from("journal_entries").select("*").eq("user_id", user.id),
+        supabase.from("tasks").select("*").eq("user_id", user.id),
+        supabase.from("focus_sessions").select("*").eq("user_id", user.id),
+        supabase.from("computed_daily_metrics").select("*").eq("user_id", user.id),
+    ])
+
+    // An export that silently drops a table is worse than a failed export
+    const failed = [profile, checkins, journals, tasks, sessions, metrics].find(r => r.error)
+    if (failed?.error) return { error: failed.error.message }
 
     return {
         data: {
-            checkins,
-            journals,
-            tasks,
-            focus_sessions: sessions,
-            metrics
+            exported_at: new Date().toISOString(),
+            profile: profile.data,
+            checkins: checkins.data,
+            journals: journals.data,
+            tasks: tasks.data,
+            focus_sessions: sessions.data,
+            metrics: metrics.data,
         }
     }
 }
 
+// Deletes all of the user's app data and signs them out.
+// Deleting the auth user itself needs the service role key, so the (empty) account remains.
 export async function deleteAccount() {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 
     if (!user) return { error: "Unauthorized" }
 
-    // Delete rows from all tables
-    // Due to Cascade delete on user_id, we can't delete the Auth user directly via client usually (requires service role).
-    // Requirement: "if full auth deletion isn’t possible from client, implement “delete my data”: deletes user rows from app tables"
-    // Since we set up FKs with "on delete cascade" referencing auth.users, deleting the auth user would be ideal.
-    // But we can only delete auth user with service role.
-    // The requirement says: "deletes user rows from app tables, signs user out"
-    
-    // We can delete from tables manually one by one (or RLS allows delete).
-    await supabase.from("daily_checkins").delete().eq("user_id", user.id)
-    await supabase.from("journal_entries").delete().eq("user_id", user.id)
-    await supabase.from("tasks").delete().eq("user_id", user.id)
-    // Dependencies might cascade but explicit is fine
-    await supabase.from("focus_sessions").delete().eq("user_id", user.id)
-    await supabase.from("computed_daily_metrics").delete().eq("user_id", user.id)
+    // focus_sessions first: it references tasks
+    const tables = ["focus_sessions", "computed_daily_metrics", "daily_checkins", "journal_entries", "tasks"] as const
+    for (const table of tables) {
+        const { error } = await supabase.from(table).delete().eq("user_id", user.id)
+        if (error) return { error: `Failed to delete ${table}: ${error.message}` }
+    }
 
     await supabase.auth.signOut()
 

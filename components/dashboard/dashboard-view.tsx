@@ -1,5 +1,6 @@
 "use client"
 
+import { format } from "date-fns"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { CheckinCard } from "@/components/dashboard/checkin-card"
@@ -14,6 +15,7 @@ import type { Checkin, Task as GuestTask, JournalEntry } from "@/lib/dataStore"
 interface DashboardViewProps {
   user: {
     email?: string | null
+    fullName?: string | null
   }
   checkin: {
     mood?: number | null
@@ -44,7 +46,7 @@ export function DashboardView({ user, checkin, tasks, metrics }: DashboardViewPr
   const guestJournal = useSyncExternalStore(subscribe, listJournal, () => EMPTY_JOURNAL)
   const settings = useSyncExternalStore(subscribe, getSettings, getSettings)
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = format(new Date(), "yyyy-MM-dd")
   const todayCheckin = guestCheckins.find(c => c.date === today)
   const guestLoad = computeCognitiveLoadSimple(todayCheckin)
   const prio = (p: "low" | "med" | "high") => (p === "high" ? 1 : p === "med" ? 2 : 3)
@@ -95,7 +97,7 @@ export function DashboardView({ user, checkin, tasks, metrics }: DashboardViewPr
           <h1 className="text-4xl font-bold tracking-tight">
             {getGreeting()},{" "}
             <span className="gradient-text">
-              {settings.profileName || user.email?.split("@")[0] || "guest"}
+              {(guest ? settings.profileName : user.fullName) || user.email?.split("@")[0] || "guest"}
             </span>
           </h1>
           <p className="text-muted-foreground text-lg">
