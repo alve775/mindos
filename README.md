@@ -15,11 +15,11 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
 
 ## Tech Stack
 
-- **Framework**: Next.js 14 (App Router)
+- **Framework**: Next.js 16 (App Router)
 - **Language**: TypeScript
 - **Styling**: TailwindCSS
 - **Components**: shadcn/ui
-- **Database**: Supabase (Postgres)1
+- **Database**: Supabase (Postgres)
 - **Auth**: Supabase Auth
 - **Charts**: Recharts
 - **Validation**: Zod + React Hook Form
@@ -52,13 +52,24 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
     ```
 
 4.  **Database Setup**
-    Run the SQL script provided in `docs/schema.sql` in your Supabase SQL Editor to set up tables and RLS policies.
+    Run `schema.sql` (repo root) in your Supabase SQL Editor to set up tables and RLS policies.
 
-5.  **Run Locally**
+    **Existing databases** created before the journal fields and delete policies were added must also run `migrations/001_journal_fields_and_delete_policies.sql`.
+
+5.  **Run Tests**
+    ```bash
+    npm test
+    ```
+
+6.  **Run Locally**
     ```bash
     npm run dev
     ```
     Open [http://localhost:3000](http://localhost:3000).
+
+### Guest Mode
+
+Set `NEXT_PUBLIC_AUTH_DISABLED=true` (or `AUTH_DISABLED=true`) to skip login. Data is then stored in the browser's `localStorage` instead of the database. The Supabase URL and anon key env vars are still required, since pages create a Supabase client on every request.
 
 ## Deployment
 
@@ -71,12 +82,19 @@ Deploy easily to Vercel:
 
 ## Cognitive Load Calculation
 
-The Cognitive Load Score (0-100) is calculated based on:
-- **Workload**: Total focus minutes.
-- **Difficulty**: Average perceived difficulty of tasks.
-- **Stress**: Daily stress level.
-- **Sleep**: Sleep penalty for less than 7 hours.
-- **Distractions**: Number of distractions during focus sessions.
+The Cognitive Load Score (0-100) is a weighted sum of five factors, each normalized to 0-1 (see `lib/cognitive-score.ts`):
+
+| Factor | Weight | Normalization |
+| --- | --- | --- |
+| Workload | 0.35 | `min(focus_minutes / 240, 1)` |
+| Difficulty | 0.25 | `avg_difficulty / 10` |
+| Stress | 0.20 | `stress / 10` (baseline 5 with no check-in) |
+| Sleep | 0.15 | `clamp((7 - sleep_hours) / 4, 0, 1)` (baseline 7h) |
+| Distractions | 0.05 | `min(distractions / 10, 1)` |
+
+`score = round(100 * Σ weight × factor)`
+
+Days are computed in your local timezone (the browser reports it via a `tz` cookie). Guest mode uses the same formula, with difficulty fixed at 0 since it isn't collected there.
 
 ## License
 
