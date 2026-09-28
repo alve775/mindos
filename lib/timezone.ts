@@ -42,12 +42,17 @@ function tzOffsetMs(tz: string, instant: number): number {
   return asUtc - (instant - (instant % 1000))
 }
 
-// UTC instant of local midnight at the start of `date` ("YYYY-MM-DD") in `tz`
+// UTC instant at which the local calendar day `date` ("YYYY-MM-DD") begins in `tz`.
+// Usually local midnight; in zones that skip midnight for DST (e.g. America/Santiago) it's 01:00.
 function startOfLocalDay(date: string, tz: string): number {
   const naive = Date.parse(`${date}T00:00:00.000Z`)
-  // Two passes so DST transitions near midnight resolve to the correct offset
-  const first = naive - tzOffsetMs(tz, naive)
-  return naive - tzOffsetMs(tz, first)
+  // Midnight under the offset in effect just before and just after the day boundary
+  const a = naive - tzOffsetMs(tz, naive)
+  const b = naive - tzOffsetMs(tz, a)
+  // Earliest candidate that actually falls on `date` locally; when midnight is skipped,
+  // one candidate lands on the previous day and the other is the first instant of `date`
+  const onDate = [a, b].filter(t => localDateString(tz, new Date(t)) === date)
+  return onDate.length > 0 ? Math.min(...onDate) : Math.max(a, b)
 }
 
 // Half-open UTC range [start, end) covering the local calendar day `date` in `tz`
