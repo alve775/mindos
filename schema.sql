@@ -66,7 +66,9 @@ create table journal_entries (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   entry_date date not null,
+  title text,
   content text not null,
+  mood int check (mood >= 1 and mood <= 10),
   tags text[] default '{}',
   created_at timestamptz default now(),
   updated_at timestamptz default now()
@@ -192,6 +194,10 @@ create policy "Users can update their own focus sessions"
   on focus_sessions for update
   using (auth.uid() = user_id);
 
+create policy "Users can delete their own focus sessions"
+  on focus_sessions for delete
+  using (auth.uid() = user_id);
+
 -- Policies for computed_daily_metrics
 create policy "Users can view their own metrics"
   on computed_daily_metrics for select
@@ -203,6 +209,10 @@ create policy "Users can insert their own metrics"
 
 create policy "Users can update their own metrics"
   on computed_daily_metrics for update
+  using (auth.uid() = user_id);
+
+create policy "Users can delete their own metrics"
+  on computed_daily_metrics for delete
   using (auth.uid() = user_id);
 
 -- Indexes

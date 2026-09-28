@@ -10,12 +10,13 @@ export const checkinSchema = z.object({
 })
 
 export const journalSchema = z.object({
-  content: z.string().min(1, "Entry cannot be empty"),
-  entry_date: z.string().refine((val) => !isNaN(Date.parse(val)), {
-    message: "Invalid date",
-  }),
-  tags: z.string().optional(),
+  title: z.string().trim().max(200).optional(),
+  content: z.string().trim().min(1, "Entry cannot be empty"),
+  tags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
+  mood: z.number().int().min(1).max(10).optional(),
 })
+
+export type JournalInput = z.input<typeof journalSchema>
 
 export const taskSchema = z.object({
   title: z.string().min(1, "Title is required"),

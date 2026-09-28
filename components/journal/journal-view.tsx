@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useMemo, useState, useSyncExternalStore, useTransition } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { format } from "date-fns"
 import { toast } from "sonner"
 import { addJournalEntry, deleteJournalEntryLocal, listJournal, subscribe, updateJournalEntryLocal } from "@/lib/dataStore"
+import { createJournalEntry, deleteJournalEntry, updateJournalEntry } from "@/app/actions/journal"
 import type { JournalEntry as GuestJournal } from "@/lib/dataStore"
 import { cn } from "@/lib/utils"
 import { BookOpen, Flame, Pencil, Plus, Trash2, Save, Heart } from "lucide-react"
@@ -18,7 +19,10 @@ interface JournalViewProps {
     id: string
     entry_date: string
     created_at: string
+    title: string | null
     content: string
+    tags: string[] | null
+    mood: number | null
   }>
   autoNew?: boolean
 }
@@ -32,10 +36,10 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
     : initialEntries.map(e => ({
         id: e.id,
         createdAt: e.created_at,
-        title: "",
+        title: e.title ?? "",
         body: e.content,
-        tags: [],
-        mood: undefined,
+        tags: e.tags ?? [],
+        mood: e.mood ?? undefined,
       }))
 
   const [selectedId, setSelectedId] = useState<string | null>(autoNew ? null : null)
@@ -43,6 +47,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
   const [body, setBody] = useState("")
   const [tags, setTags] = useState("")
   const [mood, setMood] = useState("")
+  const [saving, startSaving] = useTransition()
 
   const sorted = useMemo(() => {
     return [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -50,12 +55,12 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
 
   const stats = useMemo(() => {
     const today = new Date()
-    const dayKeys = new Set(sorted.map(e => e.createdAt.slice(0, 10)))
+    const dayKeys = new Set(sorted.map(e => format(new Date(e.createdAt), "yyyy-MM-dd")))
     let streak = 0
     for (let i = 0; i < 365; i++) {
       const d = new Date(today)
       d.setDate(d.getDate() - i)
-      const key = d.toISOString().slice(0, 10)
+      const key = format(d, "yyyy-MM-dd")
       if (!dayKeys.has(key)) break
       streak += 1
     }
@@ -84,26 +89,62 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
   }
 
   function handleSave() {
-    if (!body.trim()) return
+    if (!body.trim() || saving) return
     const tagsArr = tags.split(",").map(t => t.trim()).filter(Boolean)
-    const moodVal = mood ? Math.max(1, Math.min(10, Number(mood))) : undefined
-    if (selectedId) {
-      updateJournalEntryLocal(selectedId, { title, body, tags: tagsArr, mood: moodVal })
-      toast.success("Entry updated")
-    } else {
-      const created = addJournalEntry({ title, body, tags: tagsArr, mood: moodVal })
-      setSelectedId(created.id)
-      toast.success("Entry saved")
+    const moodVal = mood ? Math.round(Math.max(1, Math.min(10, Number(mood)))) : undefined
+
+    if (guest) {
+      if (selectedId) {
+        updateJournalEntryLocal(selectedId, { title, body, tags: tagsArr, mood: moodVal })
+        toast.success("Entry updated")
+      } else {
+        const created = addJournalEntry({ title, body, tags: tagsArr, mood: moodVal })
+        setSelectedId(created.id)
+        toast.success("Entry saved")
+      }
+      return
     }
+
+    // Signed in: persist to Supabase; revalidatePath in the action refreshes initialEntries
+    const input = { title, content: body, tags: tagsArr, mood: moodVal }
+    startSaving(async () => {
+      if (selectedId) {
+        const res = await updateJournalEntry(selectedId, input)
+        if (res.error) toast.error(res.error)
+        else toast.success("Entry updated")
+      } else {
+        const res = await createJournalEntry(input)
+        if (res.error) {
+          toast.error(res.error)
+        } else {
+          if (res.id) setSelectedId(res.id)
+          toast.success("Entry saved")
+        }
+      }
+    })
   }
 
   function handleDelete() {
-    if (!selectedId) return
-    if (confirm("Delete this entry?")) {
+    if (!selectedId || saving) return
+    if (!confirm("Delete this entry?")) return
+
+    if (guest) {
       deleteJournalEntryLocal(selectedId)
       clearEditor()
       toast.success("Entry deleted")
+      return
     }
+
+    const id = selectedId
+    startSaving(async () => {
+      const res = await deleteJournalEntry(id)
+      if (res.error) {
+        toast.error(res.error)
+      } else {
+        clearEditor()
+        toast.success("Entry deleted")
+      }
+    })
   }
 
   return (
@@ -119,7 +160,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
             <Plus className="mr-2 h-4 w-4" />
             New Entry
           </Button>
-          <Button onClick={handleSave} className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">
+          <Button onClick={handleSave} disabled={saving} className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">
             <Save className="mr-2 h-4 w-4" />
             Save
           </Button>
@@ -246,7 +287,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
                 </div>
               </div>
               <div className="flex gap-2 pt-2">
-                <Button onClick={handleSave} className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">
+                <Button onClick={handleSave} disabled={saving} className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">
                   <Save className="mr-2 h-4 w-4" />
                   Save
                 </Button>
@@ -254,7 +295,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
                   <Plus className="mr-2 h-4 w-4" />
                   New
                 </Button>
-                <Button variant="ghost" onClick={handleDelete} disabled={!selectedId} className="rounded-xl text-destructive hover:text-destructive">
+                <Button variant="ghost" onClick={handleDelete} disabled={!selectedId || saving} className="rounded-xl text-destructive hover:text-destructive">
                   <Trash2 className="mr-2 h-4 w-4" />
                   Delete
                 </Button>
