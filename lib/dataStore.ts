@@ -2,6 +2,7 @@
 // Simple JSON get/set with MindOS namespacing
 
 import { format } from "date-fns"
+import { computeLoadScore } from "@/lib/cognitive-score"
 
 export type Checkin = {
   date: string
@@ -139,20 +140,26 @@ export function getTodayCheckin(): Checkin | undefined {
   return listCheckins().find(x => x.date === date)
 }
 
-export function computeCognitiveLoadSimple(ci?: Checkin) {
-  if (!ci) return { load: 0, explanation: "No data yet" }
-  // Normalize: low mood → higher load; high stress → higher load; low sleep/energy → higher load
-  const moodInv = (10 - ci.mood) / 10
-  const stress = ci.stress / 10
-  const sleepPenalty = Math.max(0, (7 - Math.min(Math.max(ci.sleepHours, 0), 12)) / 3)
-  const energyInv = (10 - ci.energy) / 10
-  const raw = 0.35 * moodInv + 0.30 * stress + 0.20 * sleepPenalty + 0.15 * energyInv
-  const load = Math.round(Math.min(Math.max(raw, 0), 1) * 100)
-  let explanation = "Normal load."
-  if (load > 70) explanation = "High load from stress/sleep factors"
-  else if (load > 40) explanation = "Moderate load"
-  else if (load < 20) explanation = "Low cognitive load day"
-  return { load, explanation }
+// Guest-mode load score: same formula as signed-in mode (lib/cognitive-score.ts).
+// `date` is a local "yyyy-MM-dd"; completed focus sessions (those with an endTime) are matched by local start day.
+// Completed focus-type sessions (no breaks, no unfinished) that started on local day `date`
+export function completedFocusSessionsOn(date: string, sessions: FocusSession[]) {
+  return sessions.filter(
+    s => s.type === "focus" && !!s.endTime && format(new Date(s.startTime), "yyyy-MM-dd") === date
+  )
+}
+
+export function computeGuestLoad(date: string, checkin: Checkin | undefined, sessions: FocusSession[]) {
+  const day = completedFocusSessionsOn(date, sessions)
+  if (!checkin && day.length === 0) return { load: 0, explanation: "No data yet" }
+  const { loadScore, explanation } = computeLoadScore({
+    totalFocusMinutes: day.reduce((sum, s) => sum + (s.durationMinutes || 0), 0),
+    avgDifficulty: 0, // guest mode doesn't collect perceived difficulty
+    stress: checkin?.stress ?? 5,
+    sleepHours: checkin?.sleepHours ?? 7,
+    totalDistractions: day.reduce((sum, s) => sum + (s.distractions || 0), 0),
+  })
+  return { load: loadScore, explanation }
 }
 
 // Tasks

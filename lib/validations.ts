@@ -27,6 +27,21 @@ export const taskSchema = z.object({
   status: z.enum(["todo", "doing", "done"]).default("todo"),
 })
 
+// Partial update for an existing task. Only these keys may be written; unknown keys (user_id, id, ...) are rejected.
+// Defaults are removed so omitted fields stay untouched, and clearable columns accept null.
+export const taskUpdateSchema = z
+  .object({
+    title: taskSchema.shape.title,
+    category: z.string().nullable(),
+    // No coercion here: callers pass real numbers, and the columns are ints
+    priority: z.number().int().min(1).max(3),
+    due_date: z.iso.date().nullable(),
+    estimated_minutes: z.number().int().nonnegative().nullable(),
+    status: taskSchema.shape.status.removeDefault(),
+  })
+  .partial()
+  .strict()
+
 export const focusSessionSchema = z.object({
   task_id: z.string().optional(),
   planned_minutes: z.number().positive(),

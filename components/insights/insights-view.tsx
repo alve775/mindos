@@ -4,7 +4,7 @@ import { format } from "date-fns"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar, AreaChart, Area } from "recharts"
 import { useMemo, useSyncExternalStore } from "react"
-import { computeCognitiveLoadSimple, listCheckins, listSessions, listTasks, subscribe } from "@/lib/dataStore"
+import { completedFocusSessionsOn, computeGuestLoad, listCheckins, listSessions, listTasks, subscribe } from "@/lib/dataStore"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import type { Checkin, FocusSession, Task } from "@/lib/dataStore"
@@ -48,10 +48,10 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
     if (!guestMode) return data
     return last7Days.map(date => {
       const checkin = guestCheckins.find(c => c.date === date)
-      const focusMinutes = guestSessions
-        .filter(s => format(new Date(s.startTime), "yyyy-MM-dd") === date)
+      // Same sessions the load score counts, so the chart and score agree
+      const focusMinutes = completedFocusSessionsOn(date, guestSessions)
         .reduce((sum, s) => sum + (s.durationMinutes || 0), 0)
-      const load = computeCognitiveLoadSimple(checkin)
+      const load = computeGuestLoad(date, checkin, guestSessions)
       return {
         date,
         mood: checkin?.mood ?? null,

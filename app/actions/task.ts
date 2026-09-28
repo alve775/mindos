@@ -2,7 +2,7 @@
 
 import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
-import { taskSchema } from "@/lib/validations"
+import { taskSchema, taskUpdateSchema } from "@/lib/validations"
 
 type TaskStatus = "todo" | "doing" | "done"
 
@@ -75,9 +75,12 @@ export async function updateTask(id: string, updates: TaskUpdate) {
 
     if (!user) return { error: "Unauthorized" }
 
-    const { error } = await supabase.from("tasks").update({
-        ...updates
-    }).eq('id', id).eq('user_id', user.id)
+    const parsed = taskUpdateSchema.safeParse(updates)
+    if (!parsed.success) {
+        return { error: parsed.error.issues.map(i => i.message).join(", ") }
+    }
+
+    const { error } = await supabase.from("tasks").update(parsed.data).eq('id', id).eq('user_id', user.id)
 
     if (error) return { error: error.message }
 

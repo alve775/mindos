@@ -9,8 +9,8 @@ import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
 import { ArrowRight, Brain, Play, BookOpen, Zap, TrendingUp, Moon } from "lucide-react"
 import { useSyncExternalStore } from "react"
-import { computeCognitiveLoadSimple, getSettings, listCheckins, listJournal, listTasks, subscribe } from "@/lib/dataStore"
-import type { Checkin, Task as GuestTask, JournalEntry } from "@/lib/dataStore"
+import { computeGuestLoad, getSettings, listCheckins, listJournal, listSessions, listTasks, subscribe } from "@/lib/dataStore"
+import type { Checkin, FocusSession, Task as GuestTask, JournalEntry } from "@/lib/dataStore"
 
 interface DashboardViewProps {
   user: {
@@ -41,14 +41,16 @@ export function DashboardView({ user, checkin, tasks, metrics }: DashboardViewPr
   const EMPTY_CHECKINS: Checkin[] = []
   const EMPTY_TASKS: GuestTask[] = []
   const EMPTY_JOURNAL: JournalEntry[] = []
+  const EMPTY_SESSIONS: FocusSession[] = []
   const guestCheckins = useSyncExternalStore(subscribe, listCheckins, () => EMPTY_CHECKINS)
   const guestTasks = useSyncExternalStore(subscribe, listTasks, () => EMPTY_TASKS)
+  const guestSessions = useSyncExternalStore(subscribe, listSessions, () => EMPTY_SESSIONS)
   const guestJournal = useSyncExternalStore(subscribe, listJournal, () => EMPTY_JOURNAL)
   const settings = useSyncExternalStore(subscribe, getSettings, getSettings)
 
   const today = format(new Date(), "yyyy-MM-dd")
   const todayCheckin = guestCheckins.find(c => c.date === today)
-  const guestLoad = computeCognitiveLoadSimple(todayCheckin)
+  const guestLoad = computeGuestLoad(today, todayCheckin, guestSessions)
   const prio = (p: "low" | "med" | "high") => (p === "high" ? 1 : p === "med" ? 2 : 3)
   const mappedGuestTasks = guestTasks
     .filter(t => t.status === "open" && t.dueDate && t.dueDate <= today)
