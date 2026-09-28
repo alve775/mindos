@@ -1,7 +1,8 @@
 
 import { createClient } from "@/utils/supabase/server"
 import { InsightsView } from "@/components/insights/insights-view"
-import { subDays, format } from "date-fns"
+import { subDays, format, parseISO } from "date-fns"
+import { getUserToday } from "@/lib/timezone-server"
 
 export default async function InsightsPage() {
   const authDisabled =
@@ -12,9 +13,9 @@ export default async function InsightsPage() {
   
   if (!user && !authDisabled) return <div>Please login</div>
 
-  const today = new Date()
-  const last30Days = subDays(today, 30)
-  const last30DaysStr = format(last30Days, "yyyy-MM-dd")
+  // Anchor the 30-day window to the user's local "today", not the server clock
+  const today = await getUserToday()
+  const last30DaysStr = format(subDays(parseISO(today), 30), "yyyy-MM-dd")
 
   const { data: checkins } = user
     ? await supabase

@@ -1,6 +1,8 @@
 // Client-side data store wrapper for guest mode (localStorage)
 // Simple JSON get/set with MindOS namespacing
 
+import { format } from "date-fns"
+
 export type Checkin = {
   date: string
   mood: number
@@ -115,7 +117,7 @@ export function listCheckins(): Checkin[] {
 }
 
 export function upsertTodayCheckin(c: Omit<Checkin, "date"> & { date?: string }) {
-  const date = c.date ?? new Date().toISOString().slice(0, 10)
+  const date = c.date ?? format(new Date(), "yyyy-MM-dd")
   const all = listCheckins()
   const idx = all.findIndex(x => x.date === date)
   const next: Checkin = {
@@ -133,7 +135,7 @@ export function upsertTodayCheckin(c: Omit<Checkin, "date"> & { date?: string })
 }
 
 export function getTodayCheckin(): Checkin | undefined {
-  const date = new Date().toISOString().slice(0, 10)
+  const date = format(new Date(), "yyyy-MM-dd")
   return listCheckins().find(x => x.date === date)
 }
 
@@ -199,7 +201,7 @@ export function toggleTaskStatusLocal(id: string) {
 }
 
 export function topTasksForToday(limit = 3): Task[] {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = format(new Date(), "yyyy-MM-dd")
   const tasks = listTasks()
   const filtered = tasks.filter(t => t.status === "open" && t.dueDate && t.dueDate <= today)
   filtered.sort((a, b) => {

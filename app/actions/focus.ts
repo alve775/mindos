@@ -3,7 +3,8 @@
 import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
 import { recomputeDailyMetrics } from "@/lib/cognitive"
-import { format } from "date-fns"
+import { getUserTimeZone } from "@/lib/timezone-server"
+import { localDateString } from "@/lib/timezone"
 
 type FocusSessionPayload = {
     task_id?: string | null
@@ -47,8 +48,9 @@ export async function createFocusSession(data: FocusSessionPayload) {
     if (error) return { error: error.message }
 
     // Trigger recompute for the date of the session
-    const date = format(new Date(data.start_time), "yyyy-MM-dd")
-    await recomputeDailyMetrics(user.id, date)
+    const timeZone = await getUserTimeZone()
+    const date = localDateString(timeZone, new Date(data.start_time))
+    await recomputeDailyMetrics(user.id, date, timeZone)
 
     revalidatePath("/")
     revalidatePath("/focus")

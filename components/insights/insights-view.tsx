@@ -1,5 +1,6 @@
 "use client"
 
+import { format } from "date-fns"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar, AreaChart, Area } from "recharts"
 import { useMemo, useSyncExternalStore } from "react"
@@ -38,7 +39,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
     for (let i = 6; i >= 0; i--) {
       const d = new Date()
       d.setDate(d.getDate() - i)
-      days.push(d.toISOString().slice(0, 10))
+      days.push(format(d, "yyyy-MM-dd"))
     }
     return days
   }, [])
@@ -48,7 +49,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
     return last7Days.map(date => {
       const checkin = guestCheckins.find(c => c.date === date)
       const focusMinutes = guestSessions
-        .filter(s => s.startTime.slice(0, 10) === date)
+        .filter(s => format(new Date(s.startTime), "yyyy-MM-dd") === date)
         .reduce((sum, s) => sum + (s.durationMinutes || 0), 0)
       const load = computeCognitiveLoadSimple(checkin)
       return {

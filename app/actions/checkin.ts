@@ -4,7 +4,8 @@ import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
 import { checkinSchema } from "@/lib/validations"
 import { recomputeDailyMetrics } from "@/lib/cognitive"
-import { format } from "date-fns"
+import { getUserTimeZone } from "@/lib/timezone-server"
+import { localDateString } from "@/lib/timezone"
 
 export async function createCheckin(formData: FormData) {
   const supabase = await createClient()
@@ -28,7 +29,8 @@ export async function createCheckin(formData: FormData) {
     return { error: parsed.error.message }
   }
 
-  const date = format(new Date(), "yyyy-MM-dd")
+  const timeZone = await getUserTimeZone()
+  const date = localDateString(timeZone)
   
   // Transform tags to array if string
   const tagsArray = parsed.data.tags 
@@ -51,7 +53,7 @@ export async function createCheckin(formData: FormData) {
   }
 
   // Recompute metrics
-  await recomputeDailyMetrics(user.id, date)
+  await recomputeDailyMetrics(user.id, date, timeZone)
 
   revalidatePath("/")
   revalidatePath("/insights")

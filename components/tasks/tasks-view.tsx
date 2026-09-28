@@ -52,7 +52,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
   const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
   const EMPTY_TASKS: GuestTask[] = []
   const localTasks = useSyncExternalStore(subscribe, listTasksLocal, () => EMPTY_TASKS)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = format(new Date(), "yyyy-MM-dd")
 
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
