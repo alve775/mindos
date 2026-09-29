@@ -2,9 +2,11 @@
 
 import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
+import { z } from "zod"
 import { recomputeDailyMetrics } from "@/lib/cognitive"
 import { getUserTimeZone } from "@/lib/timezone-server"
 import { localDateString } from "@/lib/timezone"
+import { focusSessionCreateSchema, sessionRatingSchema, type SessionRating } from "@/lib/validations"
 
 type FocusSessionPayload = {
     task_id?: string | null
@@ -13,47 +15,73 @@ type FocusSessionPayload = {
     planned_minutes: number
     actual_minutes: number
     distraction_count: number
-    perceived_difficulty: number
-    perceived_focus: number
     break_count: number
     notes?: string | null
 }
 
+function revalidateFocusPaths() {
+    revalidatePath("/")
+    revalidatePath("/focus")
+    revalidatePath("/insights")
+}
+
+// Saves a finished focus session with no ratings yet (see rateFocusSession).
+// Only focus sessions belong here — breaks must not be saved, or they'd count as focus time.
 export async function createFocusSession(data: FocusSessionPayload) {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
 
     if (!user) return { error: "Unauthorized" }
-    
-    // We expect data to basically be the completed session data
-    // { start_time, end_time, planned_minutes, actual_minutes, ... }
-    
-    // Validate
-    // Use schema if possible, but data here is from client timer state
-    
-    const { error } = await supabase.from("focus_sessions").insert({
+
+    const parsed = focusSessionCreateSchema.safeParse(data)
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid session" }
+
+    const { data: row, error } = await supabase.from("focus_sessions").insert({
         user_id: user.id,
-        task_id: data.task_id || null,
-        start_time: data.start_time,
-        end_time: data.end_time,
-        planned_minutes: data.planned_minutes,
-        actual_minutes: data.actual_minutes,
-        distraction_count: data.distraction_count,
-        perceived_difficulty: data.perceived_difficulty,
-        perceived_focus: data.perceived_focus,
-        break_count: data.break_count,
-        notes: data.notes
-    })
+        task_id: parsed.data.task_id ?? null,
+        start_time: parsed.data.start_time,
+        end_time: parsed.data.end_time,
+        planned_minutes: parsed.data.planned_minutes,
+        actual_minutes: parsed.data.actual_minutes,
+        distraction_count: parsed.data.distraction_count,
+        break_count: parsed.data.break_count,
+        notes: parsed.data.notes ?? null,
+    }).select("id").single()
 
     if (error) return { error: error.message }
 
-    // Trigger recompute for the date of the session
     const timeZone = await getUserTimeZone()
-    const date = localDateString(timeZone, new Date(data.start_time))
-    await recomputeDailyMetrics(user.id, date, timeZone)
+    await recomputeDailyMetrics(user.id, localDateString(timeZone, new Date(parsed.data.start_time)), timeZone)
 
-    revalidatePath("/")
-    revalidatePath("/focus")
-    revalidatePath("/insights")
+    revalidateFocusPaths()
+    return { success: true, id: row.id as string }
+}
+
+// Adds the user's difficulty/focus ratings to a saved session and refreshes that day's score
+export async function rateFocusSession(id: string, ratings: SessionRating) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) return { error: "Unauthorized" }
+
+    // Reject malformed ids here so the database never sees them (and never echoes back a raw parse error)
+    if (!z.uuid().safeParse(id).success) return { error: "Session not found" }
+
+    const parsed = sessionRatingSchema.safeParse(ratings)
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid rating" }
+
+    const { data: session, error } = await supabase.from("focus_sessions")
+        .update(parsed.data)
+        .eq("id", id).eq("user_id", user.id)
+        .select("start_time")
+        .maybeSingle()
+
+    if (error) return { error: error.message }
+    if (!session) return { error: "Session not found" }
+
+    const timeZone = await getUserTimeZone()
+    await recomputeDailyMetrics(user.id, localDateString(timeZone, new Date(session.start_time)), timeZone)
+
+    revalidateFocusPaths()
     return { success: true }
 }

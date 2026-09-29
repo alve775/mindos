@@ -47,6 +47,32 @@ export const focusSessionSchema = z.object({
   planned_minutes: z.number().positive(),
 })
 
+// A finished focus session as reported by the timer. Ratings are not part of it: they're added
+// afterwards with sessionRatingSchema, and may never be.
+export const focusSessionCreateSchema = z
+  .object({
+    task_id: z.uuid().nullable().optional(),
+    start_time: z.iso.datetime(),
+    end_time: z.iso.datetime(),
+    planned_minutes: z.number().int().positive().max(24 * 60),
+    actual_minutes: z.number().int().positive().max(24 * 60),
+    distraction_count: z.number().int().min(0).max(1000),
+    break_count: z.number().int().min(0).max(1000),
+    notes: z.string().max(2000).nullable().optional(),
+  })
+  .refine(s => Date.parse(s.end_time) >= Date.parse(s.start_time), {
+    message: "Session cannot end before it starts",
+    path: ["end_time"],
+  })
+
+// How hard the work was and how focused the user felt, each 1 (low) to 10 (high)
+export const sessionRatingSchema = z.object({
+  perceived_difficulty: z.number().int().min(1).max(10),
+  perceived_focus: z.number().int().min(1).max(10),
+})
+
+export type SessionRating = z.infer<typeof sessionRatingSchema>
+
 export const focusSessionCompleteSchema = z.object({
   distraction_count: z.coerce.number().min(0),
   perceived_difficulty: z.coerce.number().min(1).max(10),

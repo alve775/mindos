@@ -133,8 +133,8 @@ export interface Database {
           planned_minutes: number
           actual_minutes: number
           distraction_count: number | null
-          perceived_difficulty: number
-          perceived_focus: number
+          perceived_difficulty: number | null
+          perceived_focus: number | null
           break_count: number | null
           notes: string | null
           created_at: string
@@ -148,8 +148,8 @@ export interface Database {
           planned_minutes: number
           actual_minutes: number
           distraction_count?: number | null
-          perceived_difficulty: number
-          perceived_focus: number
+          perceived_difficulty?: number | null
+          perceived_focus?: number | null
           break_count?: number | null
           notes?: string | null
           created_at?: string
@@ -163,8 +163,8 @@ export interface Database {
           planned_minutes?: number
           actual_minutes?: number
           distraction_count?: number | null
-          perceived_difficulty?: number
-          perceived_focus?: number
+          perceived_difficulty?: number | null
+          perceived_focus?: number | null
           break_count?: number | null
           notes?: string | null
           created_at?: string

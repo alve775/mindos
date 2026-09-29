@@ -32,6 +32,42 @@ export type LoadResult = {
 
 const clamp01 = (n: number) => Math.min(Math.max(n, 0), 1)
 
+// When a day has focus sessions but none of them are rated, the day counts as medium difficulty
+// (like the stress baseline), so skipping ratings neither inflates nor hides the load. Once any
+// session that day is rated, unrated ones are simply left out of the average.
+export const UNRATED_DIFFICULTY = 5
+
+export type SessionInput = {
+  minutes: number
+  difficulty?: number | null
+  focus?: number | null
+  distractions: number
+}
+
+export type SessionSummary = {
+  totalFocusMinutes: number
+  totalDistractions: number
+  avgDifficulty: number
+  avgFocus: number
+}
+
+// Rolls a day's completed focus sessions into the score inputs. Shared by signed-in (Supabase rows)
+// and guest (localStorage) mode so the same sessions always produce the same score.
+//   avgDifficulty: mean of rated sessions; UNRATED_DIFFICULTY if sessions exist but none are rated; 0 if no sessions
+//   avgFocus:      mean of rated sessions, 0 if none rated
+export function summarizeSessions(sessions: SessionInput[]): SessionSummary {
+  const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
+  const difficulties = sessions.flatMap(s => (s.difficulty == null ? [] : [s.difficulty]))
+  const focuses = sessions.flatMap(s => (s.focus == null ? [] : [s.focus]))
+
+  return {
+    totalFocusMinutes: sessions.reduce((sum, s) => sum + s.minutes, 0),
+    totalDistractions: sessions.reduce((sum, s) => sum + s.distractions, 0),
+    avgDifficulty: difficulties.length > 0 ? mean(difficulties) : sessions.length > 0 ? UNRATED_DIFFICULTY : 0,
+    avgFocus: focuses.length > 0 ? mean(focuses) : 0,
+  }
+}
+
 export function computeLoadScore(inputs: LoadInputs): LoadResult {
   const factors = {
     workload: clamp01(inputs.totalFocusMinutes / 240),

@@ -8,7 +8,7 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
 - **Daily Check-ins**: Track mood, stress, energy, and sleep.
 - **Journal**: Write daily thoughts and reflections.
 - **Tasks**: Manage your daily to-dos with priority and categories.
-- **Focus Timer**: Pomodoro-style timer to track focus sessions and distractions.
+- **Focus Timer**: Pomodoro-style timer to track focus sessions and distractions. After each focus session you rate how difficult it was and how focused you were (optional).
 - **Cognitive Load Score**: Automatically calculated daily metric based on your focus, difficulty, and stress levels.
 - **Insights**: Visual charts for mood, sleep, focus, and cognitive load trends.
 - **Privacy First**: Your data is yours. Export or delete it at any time.
@@ -54,7 +54,9 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
 4.  **Database Setup**
     Run `schema.sql` (repo root) in your Supabase SQL Editor to set up tables and RLS policies.
 
-    **Existing databases** created before the journal fields and delete policies were added must also run `migrations/001_journal_fields_and_delete_policies.sql`.
+    **Existing databases** created before these changes must also run, in order:
+    - `migrations/001_journal_fields_and_delete_policies.sql` (journal title/mood, delete policies)
+    - `migrations/002_optional_session_ratings.sql` (session difficulty/focus ratings become optional; focus sessions cannot be saved without it)
 
 5.  **Run Tests**
     ```bash
@@ -94,7 +96,9 @@ The Cognitive Load Score (0-100) is a weighted sum of five factors, each normali
 
 `score = round(100 * Σ weight × factor)`
 
-Days are computed in your local timezone (the browser reports it via a `tz` cookie). Guest mode uses the same formula, with difficulty fixed at 0 since it isn't collected there.
+Difficulty is the average of the ratings you give focus sessions. A session you skip rating isn't counted as zero: it's left out of the average, and if none of the day's sessions are rated the day counts as medium difficulty (5). Break sessions never count as focus time.
+
+Days are computed in your local timezone (the browser reports it via a `tz` cookie). Guest mode uses exactly the same formula and session rules (`summarizeSessions` in `lib/cognitive-score.ts`).
 
 ## License
 

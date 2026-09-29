@@ -2,7 +2,7 @@
 // Simple JSON get/set with MindOS namespacing
 
 import { format } from "date-fns"
-import { computeLoadScore } from "@/lib/cognitive-score"
+import { computeLoadScore, summarizeSessions } from "@/lib/cognitive-score"
 
 export type Checkin = {
   date: string
@@ -42,6 +42,9 @@ export type FocusSession = {
   taskId?: string
   notes?: string
   distractions: number
+  // 1-10, set when the user rates the session after it ends (undefined = unrated)
+  perceivedDifficulty?: number
+  perceivedFocus?: number
 }
 
 export type Settings = {
@@ -128,10 +131,10 @@ export function upsertTodayCheckin(c: Omit<Checkin, "date"> & { date?: string })
     stress: c.stress,
     sleepHours: c.sleepHours,
   }
-  if (idx >= 0) all[idx] = next
-  else all.push(next)
-  cacheCheckins = all
-  write(keys.checkins, all)
+  // New array each time: useSyncExternalStore only re-renders when the snapshot's identity changes
+  const updated = idx >= 0 ? all.map((x, i) => (i === idx ? next : x)) : [...all, next]
+  cacheCheckins = updated
+  write(keys.checkins, updated)
   return next
 }
 
@@ -152,12 +155,20 @@ export function completedFocusSessionsOn(date: string, sessions: FocusSession[])
 export function computeGuestLoad(date: string, checkin: Checkin | undefined, sessions: FocusSession[]) {
   const day = completedFocusSessionsOn(date, sessions)
   if (!checkin && day.length === 0) return { load: 0, explanation: "No data yet" }
+  const summary = summarizeSessions(
+    day.map(s => ({
+      minutes: s.durationMinutes || 0,
+      difficulty: s.perceivedDifficulty,
+      focus: s.perceivedFocus,
+      distractions: s.distractions || 0,
+    }))
+  )
   const { loadScore, explanation } = computeLoadScore({
-    totalFocusMinutes: day.reduce((sum, s) => sum + (s.durationMinutes || 0), 0),
-    avgDifficulty: 0, // guest mode doesn't collect perceived difficulty
+    totalFocusMinutes: summary.totalFocusMinutes,
+    avgDifficulty: summary.avgDifficulty,
     stress: checkin?.stress ?? 5,
     sleepHours: checkin?.sleepHours ?? 7,
-    totalDistractions: day.reduce((sum, s) => sum + (s.distractions || 0), 0),
+    totalDistractions: summary.totalDistractions,
   })
   return { load: loadScore, explanation }
 }
@@ -178,8 +189,7 @@ export function addTask(t: Omit<Task, "id" | "createdAt" | "updatedAt">) {
   const tasks = listTasks()
   const now = new Date().toISOString()
   const task: Task = { ...t, id: crypto.randomUUID(), createdAt: now, updatedAt: now }
-  tasks.push(task)
-  saveTasks(tasks)
+  saveTasks([...tasks, task])
   return task
 }
 
@@ -187,9 +197,9 @@ export function updateTaskLocal(id: string, updates: Partial<Task>) {
   const tasks = listTasks()
   const idx = tasks.findIndex(t => t.id === id)
   if (idx < 0) return null
-  tasks[idx] = { ...tasks[idx], ...updates, updatedAt: new Date().toISOString() }
-  saveTasks(tasks)
-  return tasks[idx]
+  const updated = { ...tasks[idx], ...updates, updatedAt: new Date().toISOString() }
+  saveTasks(tasks.map((t, i) => (i === idx ? updated : t)))
+  return updated
 }
 
 export function deleteTaskLocal(id: string) {
@@ -201,10 +211,10 @@ export function toggleTaskStatusLocal(id: string) {
   const tasks = listTasks()
   const idx = tasks.findIndex(t => t.id === id)
   if (idx < 0) return null
-  const status = tasks[idx].status === "done" ? "open" : "done"
-  tasks[idx] = { ...tasks[idx], status, updatedAt: new Date().toISOString() }
-  saveTasks(tasks)
-  return tasks[idx]
+  const status: Task["status"] = tasks[idx].status === "done" ? "open" : "done"
+  const updated = { ...tasks[idx], status, updatedAt: new Date().toISOString() }
+  saveTasks(tasks.map((t, i) => (i === idx ? updated : t)))
+  return updated
 }
 
 export function topTasksForToday(limit = 3): Task[] {
@@ -233,17 +243,16 @@ export function saveJournal(entries: JournalEntry[]) {
 export function addJournalEntry(e: Omit<JournalEntry, "id" | "createdAt">) {
   const all = listJournal()
   const entry: JournalEntry = { ...e, id: crypto.randomUUID(), createdAt: new Date().toISOString() }
-  all.unshift(entry)
-  saveJournal(all)
+  saveJournal([entry, ...all])
   return entry
 }
 export function updateJournalEntryLocal(id: string, updates: Partial<JournalEntry>) {
   const all = listJournal()
   const idx = all.findIndex(e => e.id === id)
   if (idx < 0) return null
-  all[idx] = { ...all[idx], ...updates }
-  saveJournal(all)
-  return all[idx]
+  const updated = { ...all[idx], ...updates }
+  saveJournal(all.map((x, i) => (i === idx ? updated : x)))
+  return updated
 }
 export function deleteJournalEntryLocal(id: string) {
   saveJournal(listJournal().filter(e => e.id !== id))
@@ -260,27 +269,28 @@ function saveSessions(s: FocusSession[]) {
   write(keys.sessions, s)
 }
 export function startSessionLocal(s: Omit<FocusSession, "id" | "distractions">) {
-  const all = listSessions()
   const created: FocusSession = { ...s, id: crypto.randomUUID(), distractions: 0 }
-  all.unshift(created)
-  saveSessions(all)
+  saveSessions([created, ...listSessions()])
   return created
 }
-export function completeSessionLocal(id: string, endTime: string) {
+
+// Replaces one session with an updated copy in a NEW array, so useSyncExternalStore subscribers re-render
+function updateSessionLocal(id: string, update: (s: FocusSession) => FocusSession) {
   const all = listSessions()
   const idx = all.findIndex(s => s.id === id)
   if (idx < 0) return null
-  all[idx] = { ...all[idx], endTime }
-  saveSessions(all)
-  return all[idx]
+  const updated = update(all[idx])
+  saveSessions(all.map((s, i) => (i === idx ? updated : s)))
+  return updated
+}
+export function completeSessionLocal(id: string, endTime: string) {
+  return updateSessionLocal(id, s => ({ ...s, endTime }))
 }
 export function incrementDistractionLocal(id: string) {
-  const all = listSessions()
-  const idx = all.findIndex(s => s.id === id)
-  if (idx < 0) return null
-  all[idx] = { ...all[idx], distractions: (all[idx].distractions || 0) + 1 }
-  saveSessions(all)
-  return all[idx]
+  return updateSessionLocal(id, s => ({ ...s, distractions: (s.distractions || 0) + 1 }))
+}
+export function rateSessionLocal(id: string, ratings: { perceivedDifficulty: number; perceivedFocus: number }) {
+  return updateSessionLocal(id, s => ({ ...s, ...ratings }))
 }
 
 export function deleteSessionLocal(id: string) {

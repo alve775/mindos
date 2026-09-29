@@ -1,9 +1,8 @@
 
 import { createClient } from "@/utils/supabase/server"
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import { format } from "date-fns"
 import { FocusTimer } from "@/components/focus/timer"
-import { FocusHistory } from "@/components/focus/focus-history"
+import { FocusHistory, SessionHistory, type HistoryRow } from "@/components/focus/focus-history"
 
 export default async function FocusPage({
   searchParams,
@@ -38,53 +37,25 @@ export default async function FocusPage({
         .limit(10)
     : { data: [] }
 
+  // Signed-in sessions are only saved once they finish, and only focus sessions are saved
+  const rows: HistoryRow[] = (history ?? []).map((session) => ({
+    id: session.id,
+    when: format(new Date(session.start_time), "MMM d, h:mm a"),
+    minutes: session.actual_minutes,
+    type: "focus",
+    distractions: session.distraction_count ?? 0,
+    done: Boolean(session.end_time),
+    focus: session.perceived_focus,
+    difficulty: session.perceived_difficulty,
+    notes: session.notes,
+  }))
+
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
-      <h1 className="text-3xl font-bold">Focus Timer</h1>
-
-      <FocusTimer tasks={tasks || []} autoStart={autostart === "1"} />
-
-      {authDisabled ? (
-        <FocusHistory />
-      ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Sessions</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              {history?.map((session) => (
-                <div
-                  key={session.id}
-                  className="flex justify-between items-center border-b pb-2"
-                >
-                  <div>
-                    <div className="font-medium">
-                      {format(
-                        new Date(session.start_time),
-                        "MMM d, h:mm a"
-                      )}
-                      {" - "}
-                      {format(new Date(session.end_time), "h:mm a")}
-                    </div>
-                    <div className="text-sm text-muted-foreground">
-                      {session.actual_minutes}m focus •{" "}
-                      {session.perceived_focus}/10 focus rating
-                    </div>
-                  </div>
-                  <div className="text-sm">
-                    {session.notes && (
-                      <span className="text-muted-foreground mr-2">
-                        {session.notes}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-    </div>
+    <FocusTimer
+      tasks={tasks || []}
+      autoStart={autostart === "1"}
+      heading={<h1 className="text-3xl">Focus</h1>}
+      history={authDisabled ? <FocusHistory /> : <SessionHistory rows={rows} />}
+    />
   )
 }

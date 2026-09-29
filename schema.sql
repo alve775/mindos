@@ -98,8 +98,9 @@ create table focus_sessions (
   planned_minutes int not null,
   actual_minutes int not null,
   distraction_count int default 0,
-  perceived_difficulty int not null check (perceived_difficulty >= 1 and perceived_difficulty <= 10),
-  perceived_focus int not null check (perceived_focus >= 1 and perceived_focus <= 10),
+  -- nullable: rated after the session ends, NULL if the user skips the rating
+  perceived_difficulty int check (perceived_difficulty >= 1 and perceived_difficulty <= 10),
+  perceived_focus int check (perceived_focus >= 1 and perceived_focus <= 10),
   break_count int default 0,
   notes text,
   created_at timestamptz default now()

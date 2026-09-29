@@ -1,5 +1,5 @@
 import { createClient } from "@/utils/supabase/server"
-import { computeLoadScore } from "@/lib/cognitive-score"
+import { computeLoadScore, summarizeSessions } from "@/lib/cognitive-score"
 import { localDayRangeUtc } from "@/lib/timezone"
 
 // Recompute and store the cognitive load score for a user's local calendar day.
@@ -24,21 +24,17 @@ export async function recomputeDailyMetrics(userId: string, date: string, timeZo
     .gte("start_time", start)
     .lt("start_time", end)
 
-  let total_focus_minutes = 0
-  let total_distractions = 0
-  let total_difficulty = 0
-  let total_focus_rating = 0
-  const sessionCount = sessions?.length || 0
-
-  sessions?.forEach(s => {
-    total_focus_minutes += s.actual_minutes
-    total_distractions += s.distraction_count || 0
-    total_difficulty += s.perceived_difficulty
-    total_focus_rating += s.perceived_focus
-  })
-
-  const avg_difficulty = sessionCount > 0 ? total_difficulty / sessionCount : 0
-  const avg_focus = sessionCount > 0 ? total_focus_rating / sessionCount : 0
+  const summary = summarizeSessions(
+    (sessions ?? []).map(s => ({
+      minutes: s.actual_minutes,
+      difficulty: s.perceived_difficulty,
+      focus: s.perceived_focus,
+      distractions: s.distraction_count || 0,
+    }))
+  )
+  const { totalFocusMinutes: total_focus_minutes, totalDistractions: total_distractions } = summary
+  const avg_difficulty = summary.avgDifficulty
+  const avg_focus = summary.avgFocus
 
   const { loadScore, explanation } = computeLoadScore({
     totalFocusMinutes: total_focus_minutes,
