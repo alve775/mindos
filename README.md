@@ -28,7 +28,7 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22.12+
 - Supabase Account
 
 ### Setup
