@@ -1,11 +1,12 @@
 "use client"
 
-import { toggleTaskStatus } from "@/app/actions/task"
+import { useId, useState } from "react"
+import Link from "next/link"
+import { Check } from "lucide-react"
 import { toast } from "sonner"
-import { Badge } from "@/components/ui/badge"
+import { toggleTaskStatus } from "@/app/actions/task"
 import { toggleTaskStatusLocal } from "@/lib/dataStore"
 import { cn } from "@/lib/utils"
-import { CheckCircle2, Circle } from "lucide-react"
 
 type TaskListItem = {
   id: string
@@ -15,85 +16,95 @@ type TaskListItem = {
   category?: string | null
 }
 
-const priorityConfig: Record<number, { label: string; color: string; bg: string }> = {
-  1: { label: "High", color: "text-red-500", bg: "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400" },
-  2: { label: "Med", color: "text-amber-500", bg: "bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400" },
-  3: { label: "Low", color: "text-emerald-500", bg: "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400" },
-}
+const HIGH_PRIORITY = 1
 
 function TaskItem({ task }: { task: TaskListItem }) {
+  // The list is fed by a data source that may not re-render right after a toggle,
+  // so the row keeps its own optimistic "done" state (null = follow the data).
+  const [override, setOverride] = useState<boolean | null>(null)
+  const done = override ?? task.status === "done"
+  const priorityId = useId()
+  const isHigh = task.priority === HIGH_PRIORITY
+
   async function handleToggle() {
-    const guest =
-      process.env.NEXT_PUBLIC_AUTH_DISABLED === "true" ||
-      false
+    const next = !done
+    setOverride(next)
+
+    const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
     if (guest) {
       toggleTaskStatusLocal(task.id)
       toast.success("Task updated")
       return
     }
-    const result = await toggleTaskStatus(task.id, task.status)
-    if (result.error) toast.error(result.error)
-    else toast.success("Task updated")
+
+    // The action flips whatever status it is given, so hand it the status the row shows right now.
+    const shownStatus = done ? "done" : task.status === "done" ? "todo" : task.status
+    const result = await toggleTaskStatus(task.id, shownStatus)
+    if (result.error) {
+      setOverride(!next)
+      toast.error(result.error)
+    } else {
+      toast.success("Task updated")
+    }
   }
 
-  const pri = priorityConfig[task.priority] || priorityConfig[3]
-
   return (
-    <div
-      className={cn(
-        "flex items-center gap-3 p-3.5 rounded-xl transition-all duration-200 group",
-        "hover:bg-muted/50 border border-transparent hover:border-border/50",
-        task.status === "done" && "opacity-60"
-      )}
-    >
+    <li className="flex items-center gap-4 border-b">
       <button
+        type="button"
+        role="checkbox"
+        aria-checked={done}
+        aria-describedby={isHigh ? priorityId : undefined}
         onClick={handleToggle}
-        className="flex-shrink-0 transition-transform duration-200 hover:scale-110"
+        className="group flex min-h-11 flex-1 items-center gap-3 rounded-sm py-2.5 text-left ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
-        {task.status === "done" ? (
-          <CheckCircle2 className="h-5 w-5 text-primary" />
-        ) : (
-          <Circle className="h-5 w-5 text-muted-foreground/50 group-hover:text-primary/60 transition-colors" />
-        )}
-      </button>
-      <div className="flex-1 min-w-0">
-        <p className={cn(
-          "text-sm font-medium leading-none truncate",
-          task.status === "done" && "line-through text-muted-foreground"
-        )}>
-          {task.title}
-        </p>
-        <div className="flex items-center gap-2 mt-1.5">
-          <Badge variant="outline" className={cn("text-[10px] h-5 px-1.5 border", pri.bg)}>
-            {pri.label}
-          </Badge>
-          {task.category && (
-            <span className="text-[10px] text-muted-foreground">{task.category}</span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+            done
+              ? "border-clay bg-clay text-primary-foreground"
+              : "border-input group-hover:border-foreground"
           )}
-        </div>
-      </div>
-    </div>
+        >
+          {done && <Check className="size-3" strokeWidth={3} />}
+        </span>
+        <span className={cn("text-[15px] leading-snug", done && "text-muted-foreground line-through")}>
+          {task.title}
+          {task.category && (
+            <span className="block text-xs text-muted-foreground">{task.category}</span>
+          )}
+        </span>
+      </button>
+      {isHigh && (
+        <span id={priorityId} className="shrink-0 text-xs font-medium text-foreground">
+          High
+        </span>
+      )}
+    </li>
   )
 }
 
 export function TaskList({ tasks }: { tasks: TaskListItem[] }) {
-    if (tasks.length === 0) {
-        return (
-          <div className="flex flex-col items-center justify-center py-8 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 flex items-center justify-center mb-3">
-              <CheckCircle2 className="w-6 h-6 text-emerald-500" />
-            </div>
-            <p className="text-sm font-medium text-muted-foreground">All caught up!</p>
-            <p className="text-xs text-muted-foreground/70 mt-1">No pending tasks for today.</p>
-          </div>
-        )
-    }
-
+  if (tasks.length === 0) {
     return (
-        <div className="space-y-1">
-            {tasks.map(task => (
-                <TaskItem key={task.id} task={task} />
-            ))}
-        </div>
+      <div className="border-t pt-4">
+        <p className="text-[15px] text-muted-foreground">Nothing due today.</p>
+        <Link
+          href="/tasks"
+          className="inline-flex min-h-11 items-center rounded-sm text-[15px] text-primary underline underline-offset-4 decoration-primary/40 ring-offset-background hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          Add a task
+        </Link>
+      </div>
     )
+  }
+
+  return (
+    <ul className="border-t">
+      {tasks.map(task => (
+        <TaskItem key={task.id} task={task} />
+      ))}
+    </ul>
+  )
 }

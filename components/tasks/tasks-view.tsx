@@ -1,20 +1,16 @@
 "use client"
 
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { createTask, deleteTask, updateTask, toggleTaskStatus } from "@/app/actions/task"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Badge } from "@/components/ui/badge"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Card, CardContent } from "@/components/ui/card"
 import { toast } from "sonner"
-import { Trash2, Edit2, Plus, Calendar as CalendarIcon, CheckCircle2, Circle, ListTodo, AlertTriangle, Search } from "lucide-react"
 import { format } from "date-fns"
 import { cn } from "@/lib/utils"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Calendar } from "@/components/ui/calendar"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { addTask as addTaskLocal, deleteTaskLocal, listTasks as listTasksLocal, subscribe, toggleTaskStatusLocal, updateTaskLocal } from "@/lib/dataStore"
 import type { Task as GuestTask } from "@/lib/dataStore"
@@ -29,6 +25,7 @@ type DerivedTask = {
   dueDate?: string | null
   status: "open" | "done"
   estimatedMinutes?: number | null
+  category?: string | null
 }
 
 interface TasksViewProps {
@@ -42,10 +39,85 @@ interface TasksViewProps {
   }>
 }
 
-const priorityConfig = {
-  high: { label: "High", color: "text-red-500", bg: "bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400" },
-  med: { label: "Med", color: "text-amber-500", bg: "bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400" },
-  low: { label: "Low", color: "text-emerald-500", bg: "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400" },
+const FILTERS = [
+  { value: "all", label: "All" },
+  { value: "today", label: "Today" },
+  { value: "overdue", label: "Overdue" },
+  { value: "completed", label: "Completed" },
+] as const
+
+type FilterValue = (typeof FILTERS)[number]["value"]
+
+const PRIORITY_OPTIONS = [
+  { value: "1", label: "High" },
+  { value: "2", label: "Medium" },
+  { value: "3", label: "Low" },
+] as const
+
+// components/ui/calendar.tsx still carries react-day-picker v8 class keys while v9 is installed, so the grid
+// renders unstyled. These v9 keys restyle it here, using only class names (no hard-coded colors).
+// The server stores "general" when no category is given; don't show that default as if the user chose it.
+function visibleCategory(category?: string | null) {
+  const trimmed = category?.trim()
+  if (!trimmed || trimmed.toLowerCase() === "general") return null
+  return trimmed
+}
+
+function TaskMeta({ task, overdue }: { task: DerivedTask; overdue: boolean }) {
+  const open = task.status === "open"
+  const parts: React.ReactNode[] = []
+
+  if (task.priority === "high") {
+    parts.push(
+      <span key="priority" className="whitespace-nowrap">
+        <span className={cn(open && "font-medium text-foreground")}>High</span> priority
+      </span>
+    )
+  } else {
+    parts.push(<span key="priority" className="whitespace-nowrap">{task.priority === "med" ? "Medium" : "Low"} priority</span>)
+  }
+
+  if (task.dueDate) {
+    const date = format(new Date(task.dueDate), "MMM d")
+    parts.push(
+      overdue ? (
+        <span key="due" className="whitespace-nowrap">
+          <span className="font-medium text-foreground">Overdue</span> since <time dateTime={task.dueDate}>{date}</time>
+        </span>
+      ) : (
+        <span key="due" className="whitespace-nowrap">
+          Due <time dateTime={task.dueDate}>{date}</time>
+        </span>
+      )
+    )
+  }
+
+  if (task.estimatedMinutes) {
+    parts.push(<span key="minutes" className="whitespace-nowrap">{task.estimatedMinutes} min</span>)
+  }
+
+  const category = visibleCategory(task.category)
+  if (category) {
+    parts.push(<span key="category">{category}</span>)
+  }
+
+  return (
+    <p className="mt-1 text-sm text-muted-foreground">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && (
+            <>
+              <span aria-hidden="true" className="mx-1.5">
+                ·
+              </span>
+              <span className="sr-only">, </span>
+            </>
+          )}
+          {part}
+        </Fragment>
+      ))}
+    </p>
+  )
 }
 
 export function TasksView({ initialTasks }: TasksViewProps) {
@@ -55,6 +127,8 @@ export function TasksView({ initialTasks }: TasksViewProps) {
   const today = format(new Date(), "yyyy-MM-dd")
 
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+  // The dialog has no DialogTrigger, so remember what opened it and hand focus back on close.
+  const openerRef = useRef<HTMLElement | null>(null)
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
   const derivedTasks: DerivedTask[] = useMemo(() => {
     if (guest) {
@@ -66,6 +140,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
         dueDate: t.dueDate ?? null,
         status: t.status,
         estimatedMinutes: t.estimatedMinutes ?? null,
+        category: null,
       }))
     }
     return initialTasks.map(t => ({
@@ -76,10 +151,11 @@ export function TasksView({ initialTasks }: TasksViewProps) {
       dueDate: t.due_date ?? null,
       status: t.status === "done" ? "done" : "open",
       estimatedMinutes: null,
+      category: t.category ?? null,
     }))
   }, [guest, localTasks, initialTasks])
   const editingTask = derivedTasks.find(t => t.id === editingTaskId) || null
-  
+
   const [formData, setFormData] = useState({
       title: "",
       description: "",
@@ -176,16 +252,18 @@ export function TasksView({ initialTasks }: TasksViewProps) {
          if (!result.success) toast.error(result.error)
        }
   }
-  
-  function openEdit(id: string) {
+
+  function openEdit(id: string, opener: HTMLElement) {
       const task = derivedTasks.find(t => t.id === id)
       if (!task) return
+      openerRef.current = opener
       setEditingTaskId(id)
       setFormData({
         title: task.title,
         description: task.description || "",
         priority: task.priority === "high" ? "1" : task.priority === "med" ? "2" : "3",
-        category: "",
+        // Keep the task's own category so saving an edit doesn't blank it.
+        category: task.category ?? "",
         due_date: task.dueDate ? new Date(task.dueDate) : undefined,
         estimated_minutes: task.estimatedMinutes ? String(task.estimatedMinutes) : "",
       })
@@ -193,7 +271,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
   }
 
   const [search, setSearch] = useState("")
-  const [filter, setFilter] = useState("all")
+  const [filter, setFilter] = useState<FilterValue>("all")
 
   const filteredTasks = derivedTasks.filter(t => {
     const matchesSearch =
@@ -206,227 +284,258 @@ export function TasksView({ initialTasks }: TasksViewProps) {
     return true
   })
 
-  const counts = {
-    open: derivedTasks.filter(t => t.status === "open").length,
+  const counts: Record<FilterValue, number> = {
+    all: derivedTasks.length,
     today: derivedTasks.filter(t => t.status === "open" && t.dueDate === today).length,
+    overdue: derivedTasks.filter(t => t.status === "open" && !!t.dueDate && t.dueDate < today).length,
     completed: derivedTasks.filter(t => t.status === "done").length,
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto animate-fade-in-up">
+    <div className="mx-auto max-w-3xl animate-fade-in-up">
       {/* Header */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Tasks</h1>
-          <p className="text-muted-foreground mt-1">Manage and track your work.</p>
+          <h1 className="text-3xl sm:text-4xl">Tasks</h1>
+          <p className="mt-1.5 text-muted-foreground">Manage and track your work.</p>
         </div>
         <Button
-          onClick={() => { resetForm(); setIsDialogOpen(true); }}
-          className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90"
+          onClick={(e) => { openerRef.current = e.currentTarget; resetForm(); setIsDialogOpen(true); }}
+          className="h-11 w-full sm:h-10 sm:w-auto"
         >
-          <Plus className="mr-2 h-4 w-4" /> New Task
+          New task
         </Button>
-      </div>
+      </header>
 
-      {/* Stats Bar */}
-      <div className="grid grid-cols-3 gap-3">
-        <Card className="glass card-hover cursor-pointer" onClick={() => setFilter("all")}>
-          <CardContent className="pt-5 pb-4 text-center">
-            <p className="text-2xl font-bold">{counts.open}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Open</p>
-          </CardContent>
-        </Card>
-        <Card className="glass card-hover cursor-pointer" onClick={() => setFilter("today")}>
-          <CardContent className="pt-5 pb-4 text-center">
-            <p className="text-2xl font-bold text-primary">{counts.today}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Due Today</p>
-          </CardContent>
-        </Card>
-        <Card className="glass card-hover cursor-pointer" onClick={() => setFilter("completed")}>
-          <CardContent className="pt-5 pb-4 text-center">
-            <p className="text-2xl font-bold text-emerald-500">{counts.completed}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Completed</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Search & Filter */}
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+      {/* Filters and search */}
+      <div className="mt-6 flex flex-col gap-1 sm:mt-8 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div role="group" aria-label="Filter tasks" className="flex flex-wrap items-center gap-x-5">
+          {FILTERS.map(f => {
+            const selected = filter === f.value
+            const count = counts[f.value]
+            return (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setFilter(f.value)}
+                className={cn(
+                  "flex min-h-11 items-center rounded-sm text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  selected ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span className={cn("border-b-[1.5px] pb-0.5", selected ? "border-clay" : "border-transparent")}>
+                  {f.label}
+                  {count > 0 && <span className="ml-0.5 tabular-nums"> {count}</span>}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="sm:w-56">
+          <Label htmlFor="task-search" className="sr-only">Search tasks</Label>
           <Input
-            placeholder="Search tasks..."
+            id="task-search"
+            placeholder="Search tasks"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="pl-9 rounded-xl border-0 bg-muted/40 focus:bg-muted/60"
+            autoComplete="off"
+            className="field-line h-11 px-0"
           />
         </div>
-        <Select value={filter} onValueChange={setFilter}>
-          <SelectTrigger className="w-[140px] rounded-xl">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All</SelectItem>
-            <SelectItem value="today">Today</SelectItem>
-            <SelectItem value="overdue">Overdue</SelectItem>
-            <SelectItem value="completed">Completed</SelectItem>
-          </SelectContent>
-        </Select>
       </div>
 
       {/* Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="rounded-2xl">
-              <DialogHeader>
-                  <DialogTitle>{editingTask ? "Edit Task" : "New Task"}</DialogTitle>
+          <DialogContent
+            onCloseAutoFocus={(e) => { e.preventDefault(); openerRef.current?.focus() }}
+            className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg bg-card shadow-none sm:max-w-md"
+          >
+              <DialogHeader className="text-left">
+                  <DialogTitle className="font-serif text-2xl font-normal leading-tight">{editingTask ? "Edit task" : "New task"}</DialogTitle>
+                  <DialogDescription className="sr-only">
+                    {editingTask ? "Change the details of this task and save." : "Add the details of your task and save."}
+                  </DialogDescription>
               </DialogHeader>
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-5">
                   <div className="space-y-2">
-                      <Label>Title</Label>
-                      <Input 
-                        value={formData.title} 
+                      <Label htmlFor="task-title">Title</Label>
+                      <Input
+                        id="task-title"
+                        value={formData.title}
                         onChange={e => setFormData({...formData, title: e.target.value})}
                         required
-                        className="rounded-xl"
+                        autoComplete="off"
+                        className="h-11 sm:h-10"
                       />
                   </div>
                   <div className="space-y-2">
-                      <Label>Description</Label>
-                      <Input 
-                        value={formData.description} 
+                      <Label htmlFor="task-description">Description</Label>
+                      <Input
+                        id="task-description"
+                        value={formData.description}
                         onChange={e => setFormData({...formData, description: e.target.value})}
-                        className="rounded-xl"
+                        autoComplete="off"
+                        className="h-11 sm:h-10"
                       />
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
+                  <fieldset>
+                      <legend className="mb-1 text-sm font-medium leading-none">Priority</legend>
+                      <div className="-ml-2.5 flex flex-wrap">
+                          {PRIORITY_OPTIONS.map(option => (
+                              <label key={option.value} className="flex min-h-11 cursor-pointer items-center px-2.5">
+                                  <input
+                                    type="radio"
+                                    name="task-priority"
+                                    value={option.value}
+                                    checked={formData.priority === option.value}
+                                    onChange={() => setFormData({...formData, priority: option.value})}
+                                    className="peer sr-only"
+                                  />
+                                  <span className="rounded-sm border-b-[1.5px] border-transparent pb-0.5 text-sm text-muted-foreground ring-offset-background transition-colors hover:text-foreground peer-checked:border-clay peer-checked:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2">
+                                    {option.label}
+                                  </span>
+                              </label>
+                          ))}
+                      </div>
+                  </fieldset>
+                  <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
                       <div className="space-y-2">
-                          <Label>Priority</Label>
-                          <Select 
-                            value={formData.priority} 
-                            onValueChange={v => setFormData({...formData, priority: v})}
-                           >
-                              <SelectTrigger className="rounded-xl">
-                                  <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                  <SelectItem value="1">High</SelectItem>
-                                  <SelectItem value="2">Medium</SelectItem>
-                                  <SelectItem value="3">Low</SelectItem>
-                              </SelectContent>
-                          </Select>
+                          <Label id="task-due-label">Due date</Label>
+                          <Popover>
+                              <PopoverTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    aria-labelledby="task-due-label task-due-value"
+                                    className={cn(
+                                      "h-11 w-full justify-start px-3 text-left font-normal sm:h-10",
+                                      !formData.due_date && "text-muted-foreground"
+                                    )}
+                                  >
+                                    <span id="task-due-value">
+                                      {formData.due_date ? format(formData.due_date, "PPP") : "Pick a date"}
+                                    </span>
+                                  </Button>
+                              </PopoverTrigger>
+                              <PopoverContent
+                            className="w-auto p-0 shadow-none"
+                            align="start"
+                            onOpenAutoFocus={(e) => {
+                              // Land on the day grid (selected day, else today) rather than the month arrows.
+                              const day = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("td button:not([tabindex='-1'])")
+                              if (day) { e.preventDefault(); day.focus() }
+                            }}
+                          >
+                                  <Calendar
+                                    mode="single"
+                                    selected={formData.due_date}
+                                    onSelect={(d) => setFormData({...formData, due_date: d})}
+                                    autoFocus
+                                  />
+                              </PopoverContent>
+                          </Popover>
                       </div>
                       <div className="space-y-2">
-                          <Label>Category</Label>
-                          <Input 
-                             value={formData.category} 
-                             onChange={e => setFormData({...formData, category: e.target.value})}
-                             className="rounded-xl"
+                          <Label htmlFor="task-minutes">Estimated minutes</Label>
+                          <Input
+                            id="task-minutes"
+                            type="number"
+                            inputMode="numeric"
+                            min="0"
+                            className="h-11 sm:h-10"
+                            value={formData.estimated_minutes}
+                            onChange={e => setFormData({...formData, estimated_minutes: e.target.value})}
                           />
                       </div>
                   </div>
                   <div className="space-y-2">
-                      <Label>Estimated Minutes</Label>
+                      <Label htmlFor="task-category">Category</Label>
                       <Input
-                        type="number"
-                        min="0"
-                        value={formData.estimated_minutes}
-                        onChange={e => setFormData({...formData, estimated_minutes: e.target.value})}
-                        className="rounded-xl"
+                         id="task-category"
+                         value={formData.category}
+                         onChange={e => setFormData({...formData, category: e.target.value})}
+                         autoComplete="off"
+                        className="h-11 sm:h-10"
                       />
                   </div>
-                  <div className="space-y-2">
-                      <Label>Due Date</Label>
-                      <Popover>
-                          <PopoverTrigger asChild>
-                              <Button
-                                variant={"outline"}
-                                className={cn(
-                                  "w-full justify-start text-left font-normal rounded-xl",
-                                  !formData.due_date && "text-muted-foreground"
-                                )}
-                              >
-                                <CalendarIcon className="mr-2 h-4 w-4" />
-                                {formData.due_date ? format(formData.due_date, "PPP") : <span>Pick a date</span>}
-                              </Button>
-                          </PopoverTrigger>
-                          <PopoverContent className="w-auto p-0" align="start">
-                              <Calendar
-                                mode="single"
-                                selected={formData.due_date}
-                                onSelect={(d) => setFormData({...formData, due_date: d})}
-                                initialFocus
-                              />
-                          </PopoverContent>
-                      </Popover>
-                  </div>
-                  <DialogFooter>
-                      <Button type="submit" className="rounded-xl">{editingTask ? "Update" : "Create"}</Button>
+                  <DialogFooter className="flex-col gap-2 pt-1 sm:flex-row-reverse sm:justify-start sm:space-x-0">
+                      <Button type="submit" className="h-11 sm:h-10">Save task</Button>
+                      <Button
+                        type="button"
+                        variant="link"
+                        onClick={() => setIsDialogOpen(false)}
+                        className="h-11 sm:h-10"
+                      >
+                        Cancel
+                      </Button>
                   </DialogFooter>
               </form>
           </DialogContent>
       </Dialog>
 
       {/* Task List */}
-      <div className="space-y-2">
-          {filteredTasks.map(task => {
-              const overdue = !!task.dueDate && task.dueDate < today && task.status === "open"
-              const pri = priorityConfig[task.priority]
-              return (
-              <Card key={task.id} className={cn(
-                "glass card-hover",
-                overdue && "border-red-500/20"
-              )}>
-                <CardContent className="py-3 px-4 flex items-center gap-3">
-                  <button
-                    onClick={() => handleToggle(task.id, task.status === "done" ? "done" : "todo")}
-                    className="flex-shrink-0 transition-transform hover:scale-110"
-                  >
-                    {task.status === "done" ? (
-                      <CheckCircle2 className="h-5 w-5 text-primary" />
-                    ) : (
-                      <Circle className="h-5 w-5 text-muted-foreground/40 hover:text-primary/60 transition-colors" />
-                    )}
-                  </button>
-                  <div className="flex-1 min-w-0">
-                    <p className={cn("font-medium text-sm", task.status === "done" && "line-through text-muted-foreground")}>
-                      {task.title}
-                    </p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Badge variant="outline" className={cn("text-[10px] h-5 px-1.5 border", pri.bg)}>
-                        {pri.label}
-                      </Badge>
-                      {task.dueDate && (
-                        <span className="flex items-center text-xs text-muted-foreground">
-                          <CalendarIcon className="mr-1 h-3 w-3" />
-                          {format(new Date(task.dueDate), "MMM d")}
-                        </span>
-                      )}
-                      {overdue && (
-                        <Badge variant="destructive" className="h-5 px-1.5 text-[10px]">
-                          <AlertTriangle className="mr-0.5 h-3 w-3" />
-                          Overdue
-                        </Badge>
-                      )}
+      <div className="mt-2">
+          {filteredTasks.length > 0 && (
+            <ul className="border-t">
+              {filteredTasks.map(task => {
+                const overdue = !!task.dueDate && task.dueDate < today && task.status === "open"
+                const done = task.status === "done"
+                const titleId = `task-title-${task.id}`
+                return (
+                  <li key={task.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border-b pb-1.5 pt-3 sm:pb-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_auto]">
+                    <Checkbox
+                      checked={done}
+                      onCheckedChange={() => handleToggle(task.id, done ? "done" : "todo")}
+                      aria-labelledby={titleId}
+                      className="relative mt-1.5 h-5 w-5 border-input after:absolute after:-inset-[13px] after:content-[''] data-[state=checked]:border-primary"
+                    />
+                    <div className="min-w-0 py-1.5">
+                      <p
+                        id={titleId}
+                        className={cn(
+                          "text-base leading-snug [overflow-wrap:anywhere]",
+                          done && "text-muted-foreground line-through"
+                        )}
+                      >
+                        {task.title}
+                      </p>
+                      <TaskMeta task={task} overdue={overdue} />
                     </div>
-                  </div>
-                  <Button variant="ghost" size="icon" onClick={() => openEdit(task.id)} className="rounded-xl h-8 w-8">
-                    <Edit2 className="h-3.5 w-3.5 text-muted-foreground" />
-                  </Button>
-                  <Button variant="ghost" size="icon" onClick={() => handleDelete(task.id)} className="rounded-xl h-8 w-8">
-                    <Trash2 className="h-3.5 w-3.5 text-destructive/70 hover:text-destructive" />
-                  </Button>
-                </CardContent>
-              </Card>
-          )})}
-          {filteredTasks.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-16">
-              <div className="w-14 h-14 rounded-2xl bg-muted/50 flex items-center justify-center mb-3">
-                <ListTodo className="w-7 h-7 text-muted-foreground" />
-              </div>
-              <p className="text-sm font-medium text-muted-foreground">No tasks found.</p>
-              <p className="text-xs text-muted-foreground/70 mt-1">Create one to get started!</p>
-            </div>
+                    <div className="col-start-2 -ml-2.5 -mt-1 flex items-center sm:col-start-3 sm:row-start-1 sm:ml-0 sm:mt-0 sm:self-center">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={(e) => openEdit(task.id, e.currentTarget)}
+                        aria-label={`Edit ${task.title}`}
+                        className="h-11 px-2.5 font-normal text-muted-foreground hover:text-foreground"
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => handleDelete(task.id)}
+                        aria-label={`Delete ${task.title}`}
+                        className="h-11 px-2.5 font-normal text-muted-foreground hover:text-destructive"
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
           )}
+          <div role="status" aria-live="polite">
+            {filteredTasks.length === 0 && (
+              <p className="py-12 text-muted-foreground">
+                {derivedTasks.length === 0
+                  ? "No tasks yet. Add one whenever you're ready."
+                  : "No tasks match this view."}
+              </p>
+            )}
+          </div>
       </div>
     </div>
   )

@@ -1,12 +1,5 @@
 
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { updatePassword } from "@/app/actions/auth"
@@ -19,35 +12,46 @@ export default async function ResetPassword({
   const { message } = await searchParams
 
   return (
-    <div className="flex h-screen w-full items-center justify-center px-4">
-      <Card className="mx-auto max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-2xl">Reset Password</CardTitle>
-          <CardDescription>
-            Enter your new password below.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form action={updatePassword} className="grid gap-4">
-            <div className="grid gap-2">
-              <Label htmlFor="password">New Password</Label>
-              <Input id="password" type="password" name="password" required />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="confirmPassword">Confirm New Password</Label>
-              <Input id="confirmPassword" type="password" name="confirmPassword" required />
-            </div>
-            <Button type="submit" className="w-full">
-              Update Password
-            </Button>
-            {message && (
-              <p className="text-center text-sm text-red-500">
-                {message}
-              </p>
-            )}
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-5 py-12">
+      <p className="text-xs font-medium uppercase tracking-[0.18em]">MindOS</p>
+      <h1 className="mt-10 text-3xl">Reset your password</h1>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Enter your new password below.
+      </p>
+
+      {message && (
+        <p role="alert" className="mt-6 text-sm text-destructive">
+          {message}
+        </p>
+      )}
+
+      <form action={updatePassword} className="mt-8 grid gap-5">
+        <div className="grid gap-2">
+          <Label htmlFor="password">New password</Label>
+          <Input
+            id="password"
+            type="password"
+            name="password"
+            autoComplete="new-password"
+            required
+            className="h-11"
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="confirmPassword">Confirm new password</Label>
+          <Input
+            id="confirmPassword"
+            type="password"
+            name="confirmPassword"
+            autoComplete="new-password"
+            required
+            className="h-11"
+          />
+        </div>
+        <Button type="submit" size="lg" className="w-full">
+          Update password
+        </Button>
+      </form>
+    </main>
   )
 }

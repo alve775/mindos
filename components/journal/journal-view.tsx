@@ -1,18 +1,16 @@
 "use client"
 
-import { useMemo, useState, useSyncExternalStore, useTransition } from "react"
+import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
+import { Label } from "@/components/ui/label"
 import { format } from "date-fns"
 import { toast } from "sonner"
 import { addJournalEntry, deleteJournalEntryLocal, listJournal, subscribe, updateJournalEntryLocal } from "@/lib/dataStore"
 import { createJournalEntry, deleteJournalEntry, updateJournalEntry } from "@/app/actions/journal"
 import type { JournalEntry as GuestJournal } from "@/lib/dataStore"
 import { cn } from "@/lib/utils"
-import { BookOpen, Flame, Pencil, Plus, Trash2, Save, Heart } from "lucide-react"
 
 interface JournalViewProps {
   initialEntries: Array<{
@@ -27,10 +25,24 @@ interface JournalViewProps {
   autoNew?: boolean
 }
 
+const EMPTY_ENTRIES: GuestJournal[] = []
+let lastGuestSnapshot: GuestJournal[] = EMPTY_ENTRIES
+
+// lib/dataStore adds and edits entries in its cached array in place, so that array's identity never
+// changes and useSyncExternalStore would not re-render after a save. Hand React a copy that is replaced
+// whenever the contents differ (different length, or any entry swapped for a new object).
+function getGuestJournalSnapshot(): GuestJournal[] {
+  const current = listJournal()
+  const same =
+    current.length === lastGuestSnapshot.length &&
+    current.every((entry, i) => entry === lastGuestSnapshot[i])
+  if (!same) lastGuestSnapshot = [...current]
+  return lastGuestSnapshot
+}
+
 export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
   const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
-  const EMPTY: GuestJournal[] = []
-  const guestEntries = useSyncExternalStore(subscribe, listJournal, () => EMPTY)
+  const guestEntries = useSyncExternalStore(subscribe, getGuestJournalSnapshot, () => EMPTY_ENTRIES)
   const entries = guest
     ? guestEntries
     : initialEntries.map(e => ({
@@ -48,6 +60,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
   const [tags, setTags] = useState("")
   const [mood, setMood] = useState("")
   const [saving, startSaving] = useTransition()
+  const editorRef = useRef<HTMLElement | null>(null)
 
   const sorted = useMemo(() => {
     return [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -70,6 +83,15 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
     return { streak, weekCount }
   }, [sorted])
 
+  // One quiet line: how much was written this week, and the streak when there is one.
+  const summary = useMemo(() => {
+    const week =
+      stats.weekCount === 0
+        ? "No entries this week"
+        : `${stats.weekCount} ${stats.weekCount === 1 ? "entry" : "entries"} this week`
+    return stats.streak > 0 ? `${week} · ${stats.streak}-day streak` : week
+  }, [stats])
+
   function loadEntry(id: string) {
     const entry = sorted.find(e => e.id === id)
     if (!entry) return
@@ -78,6 +100,10 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
     setBody(entry.body || "")
     setTags((entry.tags || []).join(", "))
     setMood(entry.mood ? String(entry.mood) : "")
+    // On phones the editor sits below the list; bring it into view.
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      editorRef.current?.scrollIntoView({ block: "start" })
+    }
   }
 
   function clearEditor() {
@@ -148,162 +174,141 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
-      {/* Header */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Journal</h1>
-          <p className="text-muted-foreground mt-1">Reflect on your thoughts and feelings.</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={clearEditor} className="rounded-xl">
-            <Plus className="mr-2 h-4 w-4" />
-            New Entry
-          </Button>
-          <Button onClick={handleSave} disabled={saving} className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">
-            <Save className="mr-2 h-4 w-4" />
-            Save
-          </Button>
-        </div>
-      </div>
+    <div className="animate-fade-in-up">
+      <header>
+        <h1 className="text-3xl">Journal</h1>
+        <p className="mt-2 text-muted-foreground">
+          {sorted.length > 0 ? summary : "Reflect on your thoughts and feelings."}
+        </p>
+      </header>
 
-      {/* Stats */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card className="glass card-hover">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">This Week</p>
-                <p className="text-3xl font-bold mt-1">{stats.weekCount}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-primary/10">
-                <BookOpen className="w-5 h-5 text-primary" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="glass card-hover">
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-muted-foreground">Streak</p>
-                <p className="text-3xl font-bold mt-1">
-                  {stats.streak}
-                  <span className="text-base font-normal text-muted-foreground ml-1">days</span>
-                </p>
-              </div>
-              <div className="p-3 rounded-xl bg-amber-500/10">
-                <Flame className="w-5 h-5 text-amber-500" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Main Content */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Entry List */}
-        <div className="lg:col-span-1 space-y-2">
-          {sorted.length === 0 && (
-            <Card className="glass">
-              <CardContent className="py-10 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto mb-3">
-                  <Pencil className="w-6 h-6 text-primary" />
-                </div>
-                <p className="text-sm font-medium text-muted-foreground">No journal entries yet.</p>
-                <p className="text-xs text-muted-foreground/70 mt-1">Write your first one above.</p>
-              </CardContent>
-            </Card>
+      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-14">
+        {/* Entries */}
+        <section aria-labelledby="journal-entries-heading">
+          <h2 id="journal-entries-heading" className="section-label font-sans">
+            Entries
+          </h2>
+          {sorted.length === 0 ? (
+            <p className="mt-4 text-sm text-muted-foreground">
+              No entries yet. A line or two is enough to begin.
+            </p>
+          ) : (
+            <ul className="mt-3 max-h-72 overflow-y-auto border-t lg:max-h-[70vh]">
+              {sorted.map(entry => {
+                const selected = selectedId === entry.id
+                return (
+                  <li key={entry.id} className="border-b">
+                    <button
+                      type="button"
+                      onClick={() => loadEntry(entry.id)}
+                      aria-current={selected ? "true" : undefined}
+                      className={cn(
+                        "block min-h-11 w-full border-l-2 py-4 pl-4 pr-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        selected ? "border-clay" : "border-transparent"
+                      )}
+                    >
+                      <span className={cn("block truncate text-sm text-foreground", selected && "font-medium")}>
+                        {entry.title || "Untitled"}
+                      </span>
+                      <time
+                        dateTime={entry.createdAt}
+                        className="mt-1 block text-xs text-muted-foreground"
+                      >
+                        {format(new Date(entry.createdAt), "MMM d, yyyy")}
+                      </time>
+                      <span className="mt-2 line-clamp-2 block break-words text-xs text-muted-foreground">
+                        {entry.body.slice(0, 120)}{entry.body.length > 120 ? "…" : ""}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
           )}
-          {sorted.map(entry => (
-            <Card
-              key={entry.id}
-              className={cn(
-                "cursor-pointer glass card-hover transition-all duration-200",
-                selectedId === entry.id && "ring-2 ring-primary/50 border-primary/30"
-              )}
-              onClick={() => loadEntry(entry.id)}
-            >
-              <CardContent className="py-4 px-4">
-                <p className="font-medium text-sm truncate">
-                  {entry.title || "Untitled"}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {format(new Date(entry.createdAt), "MMM d, yyyy")}
-                </p>
-                <p className="text-xs text-muted-foreground/70 mt-2 line-clamp-2">
-                  {entry.body.slice(0, 80)}{entry.body.length > 80 ? "…" : ""}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        </section>
 
         {/* Editor */}
-        <div className="lg:col-span-2">
-          <Card className="glass">
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-primary/10">
-                  <Pencil className="h-4 w-4 text-primary" />
-                </div>
-                <div>
-                  <CardTitle>{selectedId ? "Editing Entry" : "New Entry"}</CardTitle>
-                  <CardDescription>Let your thoughts flow freely.</CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
+        <section
+          ref={editorRef}
+          aria-labelledby="journal-editor-heading"
+          aria-busy={saving}
+          className="scroll-mt-20"
+        >
+          <h2 id="journal-editor-heading" className="section-label font-sans">
+            {selectedId ? "Editing entry" : "New entry"}
+          </h2>
+
+          <div className="mt-4 space-y-6">
+            <div>
+              <Label htmlFor="journal-title" className="sr-only">Title (optional)</Label>
               <Input
+                id="journal-title"
                 placeholder="Title (optional)"
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                className="rounded-xl text-base font-medium border-0 bg-muted/30 focus:bg-muted/50 transition-colors"
+                className="field-line h-auto rounded-none bg-transparent px-0 py-2 font-serif text-2xl"
               />
+            </div>
+
+            <div>
+              <Label htmlFor="journal-body" className="sr-only">Entry</Label>
               <Textarea
+                id="journal-body"
                 placeholder="Write your thoughts..."
                 value={body}
                 onChange={e => setBody(e.target.value)}
-                className="min-h-[240px] rounded-xl border-0 bg-muted/30 focus:bg-muted/50 transition-colors resize-none text-sm leading-relaxed"
+                className="field-line min-h-64 max-h-[32rem] resize-y rounded-none bg-transparent px-0 py-3 text-base leading-relaxed field-sizing-content"
               />
-              <div className="grid gap-4 md:grid-cols-2">
+            </div>
+
+            <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_8rem]">
+              <div>
+                <Label htmlFor="journal-tags" className="section-label mb-1 block font-normal">
+                  Tags (comma-separated)
+                </Label>
                 <Input
-                  placeholder="Tags (comma-separated)"
+                  id="journal-tags"
                   value={tags}
                   onChange={e => setTags(e.target.value)}
-                  className="rounded-xl border-0 bg-muted/30"
+                  className="field-line h-11 rounded-none bg-transparent px-0 text-base"
                 />
-                <div className="relative">
-                  <Heart className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    type="number"
-                    min="1"
-                    max="10"
-                    placeholder="Mood (1-10)"
-                    value={mood}
-                    onChange={e => setMood(e.target.value)}
-                    className="rounded-xl border-0 bg-muted/30 pl-9"
-                  />
-                </div>
               </div>
-              <div className="flex gap-2 pt-2">
-                <Button onClick={handleSave} disabled={saving} className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">
-                  <Save className="mr-2 h-4 w-4" />
-                  Save
-                </Button>
-                <Button variant="outline" onClick={clearEditor} className="rounded-xl">
-                  <Plus className="mr-2 h-4 w-4" />
-                  New
-                </Button>
-                <Button variant="ghost" onClick={handleDelete} disabled={!selectedId || saving} className="rounded-xl text-destructive hover:text-destructive">
-                  <Trash2 className="mr-2 h-4 w-4" />
+              <div>
+                <Label htmlFor="journal-mood" className="section-label mb-1 block font-normal">
+                  Mood (1-10)
+                </Label>
+                <Input
+                  id="journal-mood"
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={mood}
+                  onChange={e => setMood(e.target.value)}
+                  className="field-line h-11 rounded-none bg-transparent px-0 text-base tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <Button onClick={handleSave} disabled={saving} className="h-11 px-6">
+                {saving ? "Saving…" : "Save"}
+              </Button>
+              <Button variant="outline" onClick={clearEditor} className="h-11">
+                New entry
+              </Button>
+              {selectedId && (
+                <Button
+                  variant="link"
+                  onClick={handleDelete}
+                  disabled={saving}
+                  className="ml-auto h-11 px-2 text-destructive decoration-destructive/40 hover:text-destructive hover:decoration-destructive"
+                >
                   Delete
                 </Button>
-                {mood && <Badge variant="secondary" className="ml-auto self-center">Mood {mood}</Badge>}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+              )}
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   )

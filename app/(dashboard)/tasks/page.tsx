@@ -9,8 +9,10 @@ export default async function TasksPage() {
 
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  
-  if (!user && !authDisabled) return <div>Please login</div>
+
+  if (!user && !authDisabled) {
+    return <p className="mx-auto max-w-3xl text-muted-foreground">Please log in to see your tasks.</p>
+  }
 
   const { data: tasks } = user
     ? await supabase

@@ -1,14 +1,13 @@
 "use client"
 
-import { format } from "date-fns"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar, AreaChart, Area } from "recharts"
+import { format, parseISO } from "date-fns"
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, BarChart, Bar } from "recharts"
 import { useMemo, useSyncExternalStore } from "react"
+import type { ReactElement } from "react"
 import { completedFocusSessionsOn, computeGuestLoad, listCheckins, listSessions, listTasks, subscribe } from "@/lib/dataStore"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import type { Checkin, FocusSession, Task } from "@/lib/dataStore"
-import { BarChart3, Brain, CheckCircle2, Clock, Flame, Moon, TrendingUp, Zap } from "lucide-react"
 
 type InsightsDataPoint = {
   date: string
@@ -28,6 +27,179 @@ interface InsightsViewProps {
 const EMPTY_CHECKINS: Checkin[] = []
 const EMPTY_SESSIONS: FocusSession[] = []
 const EMPTY_TASKS: Task[] = []
+
+// ── Chart styling (all colors come from the theme tokens, so dark mode follows) ──
+
+const MAIN = "var(--chart-1)" // clay
+const SECOND = "var(--chart-3)" // taupe
+const AXIS_TICK = { fontSize: 12, fill: "var(--muted-foreground)" }
+const X_AXIS_LINE = { stroke: "var(--border)" }
+const TOOLTIP_STYLE = {
+  background: "var(--card)",
+  border: "1px solid var(--border)",
+  borderRadius: 6,
+  boxShadow: "none",
+  fontSize: 12,
+  padding: "8px 10px",
+}
+const TOOLTIP_LABEL_STYLE = { color: "var(--muted-foreground)", marginBottom: 4 }
+const TOOLTIP_ITEM_STYLE = { color: "var(--foreground)", padding: 0 }
+const LINE_CURSOR = { stroke: "var(--border)" }
+const BAR_CURSOR = { fill: "var(--muted)", fillOpacity: 0.6 }
+const ACTIVE_DOT = { r: 4, fill: MAIN, stroke: "var(--card)", strokeWidth: 2 }
+const ACTIVE_DOT_SECOND = { r: 4, fill: SECOND, stroke: "var(--card)", strokeWidth: 2 }
+
+function fmtDate(value: string, pattern: string) {
+  const d = parseISO(value)
+  return Number.isNaN(d.getTime()) ? value : format(d, pattern)
+}
+
+const isNum = (v: unknown): v is number => typeof v === "number" && !Number.isNaN(v)
+
+function lastIndexWith(rows: InsightsDataPoint[], key: keyof InsightsDataPoint) {
+  for (let i = rows.length - 1; i >= 0; i--) if (isNum(rows[i][key])) return i
+  return -1
+}
+
+function rangeText(rows: InsightsDataPoint[]) {
+  if (rows.length === 0) return ""
+  return `from ${fmtDate(rows[0].date, "MMM d")} to ${fmtDate(rows[rows.length - 1].date, "MMM d")}`
+}
+
+// Text drawn at the end of a line, so series are named directly instead of in a legend box.
+function endLabel(text: string, lastIndex: number, dx = 8, dy = 0) {
+  return function EndLabel(props: { x?: number | string; y?: number | string; index?: number }) {
+    if (props.index !== lastIndex || props.x == null || props.y == null) return null
+    return (
+      <text
+        x={Number(props.x) + dx}
+        y={Number(props.y) + dy}
+        dominantBaseline="central"
+        fontSize={12}
+        fill="var(--foreground)"
+      >
+        {text}
+      </text>
+    )
+  }
+}
+
+// Lines are drawn without dots, so a day whose neighbours are both empty would vanish.
+// Draw a small dot only for those isolated points.
+function isolatedDot(rows: InsightsDataPoint[], key: keyof InsightsDataPoint, color: string) {
+  const has = (i: number) => i >= 0 && i < rows.length && isNum(rows[i][key])
+  return function IsolatedDot(props: { cx?: number; cy?: number; index?: number }): ReactElement {
+    const { cx, cy, index } = props
+    if (index == null || cx == null || cy == null || has(index - 1) || has(index + 1)) return <g />
+    return <circle cx={cx} cy={cy} r={2.5} fill={color} />
+  }
+}
+
+const tooltipFormatter = (suffix: string) => (value: unknown) => `${String(value)}${suffix}`
+const tooltipLabel = (label: unknown) => fmtDate(String(label), "EEE, MMM d")
+const tickDate = (value: string) => fmtDate(value, "MMM d")
+
+// ── Layout pieces ──
+
+function Figure({ label, value, unit }: { label: string; value: number; unit?: string }) {
+  return (
+    <div className="px-3 py-5 first:pl-0 last:pr-0 sm:px-6 sm:first:pl-0">
+      <dt className="section-label">{label}</dt>
+      <dd className="mt-2 text-2xl font-light tabular-nums sm:text-3xl">
+        {value}
+        {unit && <span className="ml-1 text-xs font-normal text-muted-foreground">{unit}</span>}
+      </dd>
+    </div>
+  )
+}
+
+// Read by screen readers in place of the picture. The table sits in a clipped wrapper:
+// a bare `sr-only` table keeps its natural width and makes the page scroll sideways.
+function DataTable({
+  caption,
+  columns,
+  rows,
+}: {
+  caption: string
+  columns: string[]
+  rows: (string | number | null | undefined)[][]
+}) {
+  return (
+    <div className="sr-only">
+      <table>
+        <caption>{caption}</caption>
+        <thead>
+          <tr>
+            {columns.map(c => (
+              <th key={c} scope="col">{c}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => (
+            <tr key={String(row[0])}>
+              {row.map((cell, i) =>
+                i === 0 ? (
+                  <th key={i} scope="row">{cell}</th>
+                ) : (
+                  <td key={i}>{cell ?? "No entry"}</td>
+                )
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function ChartSection({
+  id,
+  title,
+  description,
+  empty,
+  emptyText,
+  summary,
+  table,
+  children,
+}: {
+  id: string
+  title: string
+  description: string
+  empty: boolean
+  emptyText: string
+  summary: string
+  table: ReactElement
+  children: ReactElement
+}) {
+  return (
+    <section aria-labelledby={`${id}-title`} className="border-t pt-10 first:border-t-0 first:pt-0">
+      <h2 id={`${id}-title`} className="text-xl">{title}</h2>
+      <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      {empty ? (
+        <p className="mt-6 text-sm text-muted-foreground">{emptyText}</p>
+      ) : (
+        <>
+          <div role="img" aria-label={summary} className="mt-6 h-[220px] w-full sm:h-[260px]">
+            <ResponsiveContainer width="100%" height="100%">
+              {children}
+            </ResponsiveContainer>
+          </div>
+          {table}
+        </>
+      )}
+    </section>
+  )
+}
+
+function PageHeader() {
+  return (
+    <div>
+      <h1 className="text-3xl">Insights</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Patterns in your mood, sleep, load and focus.</p>
+    </div>
+  )
+}
 
 export function InsightsView({ data, guestMode }: InsightsViewProps) {
   const guestCheckins = useSyncExternalStore(subscribe, listCheckins, () => EMPTY_CHECKINS)
@@ -74,307 +246,320 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
     : 0
 
   if (!guestData || guestData.length === 0 || (!hasData && guestMode)) {
-      return (
-          <div className="flex flex-col items-center justify-center py-24 animate-fade-in-up">
-            <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-4 animate-float">
-              <BarChart3 className="w-8 h-8 text-primary" />
-            </div>
-            <h2 className="text-xl font-semibold">Not enough data yet</h2>
-            <p className="text-muted-foreground mt-1 text-center max-w-md">
-              Keep checking in and tracking focus sessions to unlock your personal insights.
-            </p>
-            <div className="mt-6 flex items-center gap-3">
-              <Link href="/dashboard">
-                <Button variant="outline" className="rounded-xl">Do a daily check-in</Button>
-              </Link>
-              <Link href="/focus?autostart=1">
-                <Button className="rounded-xl bg-gradient-to-r from-primary to-[oklch(0.6_0.2_320)] hover:opacity-90">Start a session</Button>
-              </Link>
-            </div>
+    return (
+      <div className="mx-auto max-w-3xl animate-fade-in-up">
+        <PageHeader />
+        <div className="mt-12 border-t pt-10">
+          <h2 className="text-xl">Not enough data yet</h2>
+          <p className="mt-2 max-w-md text-sm text-muted-foreground">
+            Keep checking in and tracking focus sessions to unlock your personal insights.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <Button asChild variant="outline" size="lg">
+              <Link href="/dashboard">Do a daily check-in</Link>
+            </Button>
+            <Button asChild size="lg">
+              <Link href="/focus?autostart=1">Start a session</Link>
+            </Button>
           </div>
-      )
+        </div>
+      </div>
+    )
   }
 
-  const chartColors = {
-    mood: "oklch(0.55 0.24 270)",
-    stress: "oklch(0.6 0.2 320)",
-    sleep: "oklch(0.5 0.2 270)",
-    load: "oklch(0.65 0.18 30)",
-    focus: "oklch(0.55 0.2 150)",
-    energy: "oklch(0.6 0.2 80)",
-  }
+  const range = rangeText(guestData)
+
+  // Mood & stress
+  const moodLast = lastIndexWith(guestData, "mood")
+  const stressLast = lastIndexWith(guestData, "stress")
+  const moodNow = moodLast >= 0 ? guestData[moodLast].mood : null
+  const stressNow = stressLast >= 0 ? guestData[stressLast].stress : null
+  // If both lines end on nearly the same value, nudge the two end labels apart
+  const closeEnds = moodLast === stressLast && isNum(moodNow) && isNum(stressNow) && Math.abs(moodNow - stressNow) < 0.8
+  const moodDy = closeEnds ? (moodNow! >= stressNow! ? -7 : 7) : 0
+  const moodSummary = [
+    isNum(moodNow) ? `mood ${moodNow} of 10` : null,
+    isNum(stressNow) ? `stress ${stressNow} of 10` : null,
+  ].filter(Boolean).join(", ")
+
+  // Sleep, load, focus
+  const sleepLast = lastIndexWith(guestData, "sleep_hours")
+  const loadLast = lastIndexWith(guestData, "load_score")
+  const focusLast = lastIndexWith(guestData, "total_focus_minutes")
+  const loadNow = loadLast >= 0 ? guestData[loadLast].load_score : null
+  // Mood-vs-load chart: end labels sit beyond the right-hand scale (36px wide), and are
+  // nudged apart when both lines end at about the same height (each on its own scale).
+  const RIGHT_AXIS_WIDTH = 36
+  const pairCloseEnds =
+    moodLast === loadLast && isNum(moodNow) && isNum(loadNow) && Math.abs(moodNow / 10 - loadNow / 100) < 0.08
+  const pairMoodDy = pairCloseEnds ? (moodNow! / 10 >= loadNow! / 100 ? -7 : 7) : 0
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto animate-fade-in-up">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Insights</h1>
-        <p className="text-muted-foreground mt-1">Discover patterns in your wellness data.</p>
-      </div>
+    <div className="mx-auto max-w-3xl animate-fade-in-up">
+      <PageHeader />
 
-      {/* Summary Cards */}
+      {/* Three quiet figures */}
       {guestMode && (
-        <div className="grid gap-4 md:grid-cols-3">
-          <Card className="glass card-hover">
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Tasks Completed</p>
-                  <p className="text-3xl font-bold mt-1">{completedThisWeek}</p>
-                  <p className="text-xs text-muted-foreground mt-1">this week</p>
-                </div>
-                <div className="p-3 rounded-xl bg-emerald-500/10">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="glass card-hover">
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Avg Focus Session</p>
-                  <p className="text-3xl font-bold mt-1">
-                    {avgFocus}
-                    <span className="text-base font-normal text-muted-foreground ml-1">min</span>
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-primary/10">
-                  <Clock className="w-5 h-5 text-primary" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="glass card-hover">
-            <CardContent className="pt-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Sleep Average</p>
-                  <p className="text-3xl font-bold mt-1">
-                    {sleepAvg}
-                    <span className="text-base font-normal text-muted-foreground ml-1">hrs</span>
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-indigo-500/10">
-                  <Moon className="w-5 h-5 text-indigo-500" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <dl className="mt-10 grid grid-cols-3 divide-x border-y">
+          <Figure label="Tasks completed" value={completedThisWeek} unit="this week" />
+          <Figure label="Avg focus session" value={avgFocus} unit="min" />
+          <Figure label="Sleep average" value={sleepAvg} unit="hrs" />
+        </dl>
       )}
-      
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Mood & Stress */}
-          <Card className="glass card-hover">
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-primary/10">
-                    <TrendingUp className="h-4 w-4 text-primary" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base">Mood & Stress</CardTitle>
-                    <CardDescription>Trends over time</CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="h-[280px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={guestData}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.1)" />
-                          <XAxis dataKey="date" tickFormatter={val => val.slice(5)} tick={{ fontSize: 12 }} />
-                          <YAxis domain={[0, 10]} tick={{ fontSize: 12 }} />
-                          <Tooltip
-                            contentStyle={{
-                              borderRadius: "12px",
-                              border: "1px solid oklch(0.5 0 0 / 0.1)",
-                              boxShadow: "0 4px 12px oklch(0 0 0 / 0.08)",
-                            }}
-                          />
-                          <Legend />
-                          <Line type="monotone" dataKey="mood" stroke={chartColors.mood} strokeWidth={2.5} dot={{ r: 3 }} />
-                          <Line type="monotone" dataKey="stress" stroke={chartColors.stress} strokeWidth={2.5} dot={{ r: 3 }} />
-                      </LineChart>
-                  </ResponsiveContainer>
-              </CardContent>
-          </Card>
 
-          {/* Sleep */}
-          <Card className="glass card-hover">
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-indigo-500/10">
-                    <Moon className="h-4 w-4 text-indigo-500" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base">Sleep Hours</CardTitle>
-                    <CardDescription>Rest patterns</CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="h-[280px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={guestData}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.1)" />
-                          <XAxis dataKey="date" tickFormatter={val => val.slice(5)} tick={{ fontSize: 12 }} />
-                          <YAxis domain={[0, 12]} tick={{ fontSize: 12 }} />
-                          <Tooltip
-                            contentStyle={{
-                              borderRadius: "12px",
-                              border: "1px solid oklch(0.5 0 0 / 0.1)",
-                            }}
-                          />
-                          <Bar dataKey="sleep_hours" fill={chartColors.sleep} radius={[6, 6, 0, 0]} />
-                      </BarChart>
-                  </ResponsiveContainer>
-              </CardContent>
-          </Card>
+      <div className="mt-12 space-y-10">
+        <ChartSection
+          id="mood-stress"
+          title="Mood & stress"
+          description="How you felt each day. Stress is the dashed line."
+          empty={moodLast < 0 && stressLast < 0}
+          emptyText="No mood or stress check-ins in this period yet. They will appear here after your next daily check-in."
+          summary={`Line chart of mood and stress on a 0 to 10 scale, ${range}. Latest: ${moodSummary}.`}
+          table={
+            <DataTable
+              caption={`Mood and stress by day, ${range}`}
+              columns={["Date", "Mood (0-10)", "Stress (0-10)"]}
+              rows={guestData.map(d => [fmtDate(d.date, "MMM d"), d.mood, d.stress])}
+            />
+          }
+        >
+          <LineChart data={guestData} margin={{ top: 8, right: 52, bottom: 0, left: 0 }} accessibilityLayer={false}>
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
+            <YAxis domain={[0, 10]} ticks={[0, 5, 10]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
+            <Tooltip
+              contentStyle={TOOLTIP_STYLE}
+              labelStyle={TOOLTIP_LABEL_STYLE}
+              itemStyle={TOOLTIP_ITEM_STYLE}
+              separator=": "
+              labelFormatter={tooltipLabel}
+              formatter={tooltipFormatter(" / 10")}
+              cursor={LINE_CURSOR}
+              isAnimationActive={false}
+            />
+            <Line
+              type="monotone"
+              dataKey="mood"
+              name="Mood"
+              stroke={MAIN}
+              strokeWidth={1.5}
+              dot={isolatedDot(guestData, "mood", MAIN)}
+              activeDot={ACTIVE_DOT}
+              label={moodLast >= 0 ? endLabel("Mood", moodLast, 8, moodDy) : undefined}
+              isAnimationActive={false}
+            />
+            <Line
+              type="monotone"
+              dataKey="stress"
+              name="Stress"
+              stroke={SECOND}
+              strokeWidth={1.5}
+              strokeDasharray="5 4"
+              dot={isolatedDot(guestData, "stress", SECOND)}
+              activeDot={ACTIVE_DOT_SECOND}
+              label={stressLast >= 0 ? endLabel("Stress", stressLast, 8, -moodDy) : undefined}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ChartSection>
 
-          {/* Cognitive Load */}
-          <Card className="glass card-hover">
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-amber-500/10">
-                    <Brain className="h-4 w-4 text-amber-500" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base">Cognitive Load</CardTitle>
-                    <CardDescription>Daily calculated load (0-100)</CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="h-[280px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={guestData}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.1)" />
-                          <XAxis dataKey="date" tickFormatter={val => val.slice(5)} tick={{ fontSize: 12 }} />
-                          <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
-                          <Tooltip
-                            contentStyle={{
-                              borderRadius: "12px",
-                              border: "1px solid oklch(0.5 0 0 / 0.1)",
-                            }}
-                          />
-                          <Area type="monotone" dataKey="load_score" stroke={chartColors.load} fill={chartColors.load} fillOpacity={0.15} strokeWidth={2.5} />
-                      </AreaChart>
-                  </ResponsiveContainer>
-              </CardContent>
-          </Card>
+        <ChartSection
+          id="sleep"
+          title="Sleep hours"
+          description="Hours of rest logged with each check-in."
+          empty={!guestData.some(d => isNum(d.sleep_hours) && d.sleep_hours > 0)}
+          emptyText="No sleep hours logged in this period yet."
+          summary={`Bar chart of hours slept per night, ${range}.${sleepLast >= 0 ? ` Latest: ${guestData[sleepLast].sleep_hours} hours.` : ""}`}
+          table={
+            <DataTable
+              caption={`Hours slept by day, ${range}`}
+              columns={["Date", "Hours slept"]}
+              rows={guestData.map(d => [fmtDate(d.date, "MMM d"), d.sleep_hours])}
+            />
+          }
+        >
+          <BarChart data={guestData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
+            <YAxis domain={[0, 12]} ticks={[0, 4, 8, 12]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
+            <Tooltip
+              contentStyle={TOOLTIP_STYLE}
+              labelStyle={TOOLTIP_LABEL_STYLE}
+              itemStyle={TOOLTIP_ITEM_STYLE}
+              separator=": "
+              labelFormatter={tooltipLabel}
+              formatter={tooltipFormatter(" hrs")}
+              cursor={BAR_CURSOR}
+              isAnimationActive={false}
+            />
+            <Bar dataKey="sleep_hours" name="Sleep" fill={MAIN} radius={[2, 2, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+          </BarChart>
+        </ChartSection>
 
-          {/* Focus Minutes */}
-          <Card className="glass card-hover">
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-lg bg-emerald-500/10">
-                    <Zap className="h-4 w-4 text-emerald-500" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base">Focus Time</CardTitle>
-                    <CardDescription>Minutes spent focusing</CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="h-[280px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={guestData}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.1)" />
-                          <XAxis dataKey="date" tickFormatter={val => val.slice(5)} tick={{ fontSize: 12 }} />
-                          <YAxis tick={{ fontSize: 12 }} />
-                          <Tooltip
-                            contentStyle={{
-                              borderRadius: "12px",
-                              border: "1px solid oklch(0.5 0 0 / 0.1)",
-                            }}
-                          />
-                          <Bar dataKey="total_focus_minutes" fill={chartColors.focus} radius={[6, 6, 0, 0]} />
-                      </BarChart>
-                  </ResponsiveContainer>
-              </CardContent>
-          </Card>
+        <ChartSection
+          id="load"
+          title="Cognitive load"
+          description="A calculated score from 0 to 100 for each day."
+          empty={!guestData.some(d => isNum(d.load_score) && d.load_score > 0)}
+          emptyText="No load scores in this period yet. They are worked out from your check-ins and focus sessions."
+          summary={`Line chart of daily cognitive load on a 0 to 100 scale, ${range}.${isNum(loadNow) ? ` Latest: ${Math.round(loadNow)} of 100.` : ""}`}
+          table={
+            <DataTable
+              caption={`Cognitive load by day, ${range}`}
+              columns={["Date", "Load (0-100)"]}
+              rows={guestData.map(d => [fmtDate(d.date, "MMM d"), d.load_score])}
+            />
+          }
+        >
+          <LineChart data={guestData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
+            <YAxis domain={[0, 100]} ticks={[0, 50, 100]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
+            <Tooltip
+              contentStyle={TOOLTIP_STYLE}
+              labelStyle={TOOLTIP_LABEL_STYLE}
+              itemStyle={TOOLTIP_ITEM_STYLE}
+              separator=": "
+              labelFormatter={tooltipLabel}
+              formatter={tooltipFormatter(" / 100")}
+              cursor={LINE_CURSOR}
+              isAnimationActive={false}
+            />
+            <Line
+              type="monotone"
+              dataKey="load_score"
+              name="Load"
+              stroke={MAIN}
+              strokeWidth={1.5}
+              dot={isolatedDot(guestData, "load_score", MAIN)}
+              activeDot={ACTIVE_DOT}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ChartSection>
+
+        <ChartSection
+          id="focus"
+          title="Focus time"
+          description="Minutes spent in focus sessions each day."
+          empty={!guestData.some(d => isNum(d.total_focus_minutes) && d.total_focus_minutes > 0)}
+          emptyText="No focus sessions in this period yet."
+          summary={`Bar chart of focus minutes per day, ${range}.${focusLast >= 0 ? ` Latest: ${guestData[focusLast].total_focus_minutes} minutes.` : ""}`}
+          table={
+            <DataTable
+              caption={`Focus minutes by day, ${range}`}
+              columns={["Date", "Focus minutes"]}
+              rows={guestData.map(d => [fmtDate(d.date, "MMM d"), d.total_focus_minutes])}
+            />
+          }
+        >
+          <BarChart data={guestData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
+            <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} allowDecimals={false} tickCount={4} />
+            <Tooltip
+              contentStyle={TOOLTIP_STYLE}
+              labelStyle={TOOLTIP_LABEL_STYLE}
+              itemStyle={TOOLTIP_ITEM_STYLE}
+              separator=": "
+              labelFormatter={tooltipLabel}
+              formatter={tooltipFormatter(" min")}
+              cursor={BAR_CURSOR}
+              isAnimationActive={false}
+            />
+            <Bar dataKey="total_focus_minutes" name="Focus" fill={MAIN} radius={[2, 2, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+          </BarChart>
+        </ChartSection>
+
+        {/* Correlation view: mood against load, each on its own scale */}
+        <ChartSection
+          id="mood-load"
+          title="Mood and cognitive load"
+          description="How your mental load moves with your mood. Mood uses the left scale, load the right one and is dashed."
+          empty={moodLast < 0 || loadLast < 0 || !guestData.some(d => isNum(d.load_score) && d.load_score > 0)}
+          emptyText="Mood and load will be compared here once you have check-ins and focus sessions."
+          summary={`Line chart comparing mood on a 0 to 10 scale with cognitive load on a 0 to 100 scale, ${range}.${isNum(moodNow) ? ` Latest mood ${moodNow} of 10.` : ""}${isNum(loadNow) ? ` Latest load ${Math.round(loadNow)} of 100.` : ""}`}
+          table={
+            <DataTable
+              caption={`Mood and cognitive load by day, ${range}`}
+              columns={["Date", "Mood (0-10)", "Load (0-100)"]}
+              rows={guestData.map(d => [fmtDate(d.date, "MMM d"), d.mood, d.load_score])}
+            />
+          }
+        >
+          <LineChart data={guestData} margin={{ top: 8, right: 48, bottom: 0, left: 0 }} accessibilityLayer={false}>
+            <CartesianGrid vertical={false} stroke="var(--border)" yAxisId="left" />
+            <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
+            <YAxis yAxisId="left" domain={[0, 10]} ticks={[0, 5, 10]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
+            <YAxis yAxisId="right" orientation="right" domain={[0, 100]} ticks={[0, 50, 100]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={RIGHT_AXIS_WIDTH} />
+            <Tooltip
+              contentStyle={TOOLTIP_STYLE}
+              labelStyle={TOOLTIP_LABEL_STYLE}
+              itemStyle={TOOLTIP_ITEM_STYLE}
+              separator=": "
+              labelFormatter={tooltipLabel}
+              cursor={LINE_CURSOR}
+              isAnimationActive={false}
+            />
+            <Line
+              yAxisId="left"
+              type="monotone"
+              dataKey="mood"
+              name="Mood (0-10)"
+              stroke={MAIN}
+              strokeWidth={1.5}
+              dot={isolatedDot(guestData, "mood", MAIN)}
+              activeDot={ACTIVE_DOT}
+              label={moodLast >= 0 ? endLabel("Mood", moodLast, 8 + RIGHT_AXIS_WIDTH, pairMoodDy) : undefined}
+              isAnimationActive={false}
+            />
+            <Line
+              yAxisId="right"
+              type="monotone"
+              dataKey="load_score"
+              name="Load (0-100)"
+              stroke={SECOND}
+              strokeWidth={1.5}
+              strokeDasharray="5 4"
+              dot={isolatedDot(guestData, "load_score", SECOND)}
+              activeDot={ACTIVE_DOT_SECOND}
+              label={loadLast >= 0 ? endLabel("Load", loadLast, 8 + RIGHT_AXIS_WIDTH, -pairMoodDy) : undefined}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ChartSection>
+
+        {/* Load by day: shading deepens with load, and the number is always shown */}
+        <section aria-labelledby="heatmap-title" className="border-t pt-10">
+          <h2 id="heatmap-title" className="text-xl">Load by day</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Shading deepens as the day gets heavier. The number is that day&apos;s load, from 0 to 100.
+          </p>
+          <ul className="mt-6 grid max-w-md grid-cols-7 gap-1.5 sm:gap-2">
+            {guestData.map(day => {
+              const load = day.load_score || 0
+              let shade = "bg-transparent"
+              if (load > 0) shade = "bg-clay/10"
+              if (load > 40) shade = "bg-clay/25"
+              if (load > 70) shade = "bg-clay/45"
+
+              return (
+                <li
+                  key={day.date}
+                  title={`${day.date}: ${Math.round(load)}%`}
+                  className={`flex h-14 flex-col items-center justify-center rounded-md border ${shade}`}
+                >
+                  <span className="sr-only">{`${fmtDate(day.date, "MMM d")}, load `}</span>
+                  <span aria-hidden="true" className="text-[11px] leading-4 text-muted-foreground">
+                    {day.date.slice(8)}
+                  </span>
+                  <span className="text-sm tabular-nums">{Math.round(load)}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       </div>
-
-      {/* Correlation View: Mood vs Load */}
-      <Card className="glass card-hover">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-primary/10">
-                <TrendingUp className="h-4 w-4 text-primary" />
-              </div>
-              <div>
-                <CardTitle className="text-base">Mood vs Cognitive Load</CardTitle>
-                <CardDescription>See how your mental load affects your mood.</CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={guestData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.1)" />
-                    <XAxis dataKey="date" tickFormatter={val => val.slice(5)} tick={{ fontSize: 12 }} />
-                    <YAxis yAxisId="left" domain={[0, 10]} tick={{ fontSize: 12 }} />
-                    <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fontSize: 12 }} />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: "12px",
-                        border: "1px solid oklch(0.5 0 0 / 0.1)",
-                      }}
-                    />
-                    <Legend />
-                    <Line yAxisId="left" type="monotone" dataKey="mood" stroke={chartColors.mood} name="Mood (0-10)" strokeWidth={2.5} dot={{ r: 3 }} />
-                    <Line yAxisId="right" type="monotone" dataKey="load_score" stroke={chartColors.load} name="Load (0-100)" strokeWidth={2.5} strokeDasharray="5 5" dot={{ r: 3 }} />
-                </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-      </Card>
-      
-      {/* Load Heatmap */}
-      <Card className="glass">
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-amber-500/10">
-                <Flame className="h-4 w-4 text-amber-500" />
-              </div>
-              <div>
-                <CardTitle className="text-base">Load Heatmap</CardTitle>
-                <CardDescription>Daily intensity at a glance</CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-              <div className="flex flex-wrap gap-2">
-                  {guestData.map(day => {
-                      const load = day.load_score || 0
-                      let bgClass = "bg-muted/30"
-                      if (load > 0) bgClass = "bg-emerald-500/20 border border-emerald-500/10"
-                      if (load > 40) bgClass = "bg-amber-500/20 border border-amber-500/10"
-                      if (load > 70) bgClass = "bg-red-500/20 border border-red-500/10"
-                      
-                      return (
-                          <div
-                            key={day.date}
-                            className={`w-10 h-10 rounded-xl flex items-center justify-center text-[11px] font-medium transition-transform hover:scale-110 cursor-default ${bgClass}`}
-                            title={`${day.date}: ${load}%`}
-                          >
-                              {day.date.slice(8)}
-                          </div>
-                      )
-                  })}
-              </div>
-              <div className="flex items-center gap-4 mt-4 text-xs text-muted-foreground">
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 rounded bg-emerald-500/20" />
-                  <span>Low</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 rounded bg-amber-500/20" />
-                  <span>Medium</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 rounded bg-red-500/20" />
-                  <span>High</span>
-                </div>
-              </div>
-          </CardContent>
-      </Card>
     </div>
   )
 }

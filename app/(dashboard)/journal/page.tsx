@@ -1,4 +1,5 @@
 
+import Link from "next/link"
 import { createClient } from "@/utils/supabase/server"
 import { JournalView } from "@/components/journal/journal-view"
 
@@ -14,7 +15,13 @@ export default async function JournalPage({
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   
-  if (!user && !authDisabled) return <div>Please login</div>
+  if (!user && !authDisabled) {
+    return (
+      <p className="text-muted-foreground">
+        Please <Link href="/login" className="text-primary underline underline-offset-4">log in</Link> to see your journal.
+      </p>
+    )
+  }
 
   let query = supabase
     .from("journal_entries")

@@ -7,20 +7,20 @@ export default function DashboardLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className="relative flex min-h-screen flex-col lg:flex-row bg-app-gradient">
-      {/* Mobile Header */}
+    <div className="relative flex min-h-screen flex-col lg:flex-row">
+      {/* Phone top bar */}
       <Header />
 
-      {/* Desktop Sidebar */}
-      <div className="hidden lg:block lg:w-[272px] lg:shrink-0">
-        <div className="fixed top-0 left-0 h-screen w-[272px] glass-sidebar border-r border-border/40">
+      {/* Desktop sidebar */}
+      <div className="hidden lg:block lg:w-56 lg:shrink-0">
+        <div className="fixed left-0 top-0 h-screen w-56 border-r">
           <Sidebar className="h-full" />
         </div>
       </div>
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-10">
-        <div className="max-w-6xl mx-auto">
+      {/* Main content: each page sets its own reading width */}
+      <main className="flex-1 px-5 py-8 md:px-10 lg:px-14 lg:py-12">
+        <div className="mx-auto max-w-5xl">
           {children}
         </div>
       </main>

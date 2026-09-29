@@ -33,7 +33,7 @@ export default async function DashboardPage() {
         .select("*")
         .eq("user_id", user.id)
         .eq("status", "todo")
-        .order("priority", { ascending: false })
+        .order("priority", { ascending: true })
         .order("created_at", { ascending: false })
         .limit(5)).data
     : []
