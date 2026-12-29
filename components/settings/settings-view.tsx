@@ -181,6 +181,7 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
     try {
       const result = await signOut()
       if (result?.error) toast.error(`Could not log out: ${result.error}`)
+      else window.location.replace("/login?message=signed-out")
     } catch (error) {
       unstable_rethrow(error)
       toast.error("Could not log out. Please try again.")

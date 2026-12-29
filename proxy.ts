@@ -1,20 +1,17 @@
+import { NEON_AUTH_SESSION_COOKIE_NAME } from "@neon/auth/server"
+import { NextResponse, type NextRequest } from "next/server"
 
-import { type NextRequest } from 'next/server'
-import { updateSession } from '@/utils/supabase/middleware'
-
-export async function proxy(request: NextRequest) {
-  return await updateSession(request)
+// A quick check that turns away visitors with no session. It proves nothing about who they are: every
+// page and action under /app asks Neon Auth itself.
+export function proxy(request: NextRequest) {
+  // Server Actions pass through, so an expired session gets an answer the open page can show beside its draft
+  const isRead = request.method === "GET" || request.method === "HEAD"
+  const response = isRead && !request.cookies.has(NEON_AUTH_SESSION_COOKIE_NAME)
+    ? NextResponse.redirect(new URL("/login?message=login-required", request.url))
+    : NextResponse.next()
+  response.headers.set("Cache-Control", "private, no-store")
+  return response
 }
 
-export const config = {
-  matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     * Feel free to modify this pattern to include more paths.
-     */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
-  ],
-}
+// Only the account area. Browser-only pages never run this, even for someone with a session.
+export const config = { matcher: ["/app", "/app/:path*"] }

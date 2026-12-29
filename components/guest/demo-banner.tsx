@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { AccountLinks } from "@/components/guest/account-links"
 import { useGuestMode } from "@/components/guest-mode-provider"
 import { ThemeButton } from "@/components/shell/theme-control"
 import { useLocalDate } from "@/components/shell/use-local-date"
@@ -57,7 +58,7 @@ export function DemoBanner({ serverToday }: { serverToday: string }) {
           You&apos;re exploring sample data. Your own data stays separate.
         </p>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Button type="button" variant="ghost" size="sm" className="h-9" onClick={handleResetDemo}>
           Reset sample data
         </Button>
@@ -65,6 +66,7 @@ export function DemoBanner({ serverToday }: { serverToday: string }) {
         <Button type="button" size="sm" className="h-9" onClick={() => { if (confirmModeSwitch()) exitDemoMode() }}>
           Use it myself
         </Button>
+        <AccountLinks />
       </div>
     </div>
   )

@@ -66,6 +66,12 @@ export function FocusTimer({
   const [activeMinutes, setDurationMinutes] = useState(baseMinutes)
   const [overrideAvailable, setOverrideAvailable] = useState(true)
   const [timeLeft, setTimeLeft] = useState(baseMinutes * 60)
+  // The countdown itself. Ticks read and write this, because two can run before React renders `timeLeft`.
+  const secondsLeft = useRef(0)
+  const setCountdown = useCallback((seconds: number) => {
+    secondsLeft.current = seconds
+    setTimeLeft(seconds)
+  }, [])
   const [isRunning, setIsRunning] = useState(false)
   const [taskId, setTaskId] = useState<string>("none")
   const [startTime, setStartTime] = useState<Date | null>(null)
@@ -113,12 +119,12 @@ export function FocusTimer({
     }
     setOverrideAvailable(false)
     setDurationMinutes(nextMinutes)
-    setTimeLeft(nextMinutes * 60)
+    setCountdown(nextMinutes * 60)
     setStartTime(now)
     setDistractions(0)
     setCompleted(false)
     setIsRunning(true)
-  }, [isRunning, guest, startTime, timeLeft, overrideAvailable, minutesOverride, sessionType, taskId, notes, unsavedCompletion])
+  }, [isRunning, guest, startTime, timeLeft, overrideAvailable, minutesOverride, sessionType, taskId, notes, unsavedCompletion, setCountdown])
 
   // Starting is a side effect, not a render-time initializer. This also catches failed
   // guest storage writes during autostart and avoids duplicate sessions in Strict Mode.
@@ -128,17 +134,20 @@ export function FocusTimer({
     handleStart()
   }, [autoStart, handleStart])
 
-  // Tick once a second while running
+  // Tick once a second while running. The tick that reaches zero ends the session, and any late tick
+  // after it does nothing. An auto-started break refills the countdown, so the same interval carries on.
+  const finishRef = useRef(() => {})
   useEffect(() => {
     if (!isRunning) return
-    const id = setInterval(() => setTimeLeft(t => Math.max(t - 1, 0)), 1000)
+    const id = setInterval(() => {
+      if (secondsLeft.current <= 0) return
+      setCountdown(secondsLeft.current - 1)
+      if (secondsLeft.current === 0) finishRef.current()
+    }, 1000)
     return () => clearInterval(id)
-  }, [isRunning])
+  }, [isRunning, setCountdown])
 
-  // The session ends when the countdown reaches zero
-  useEffect(() => {
-    if (!isRunning || timeLeft > 0) return
-
+  function finishSession() {
     const endTime = new Date().toISOString()
     setIsRunning(false)
     setCompleted(true)
@@ -202,13 +211,17 @@ export function FocusTimer({
       }
       setSessionType("short")
       setDurationMinutes(nextMinutes)
-      setTimeLeft(nextMinutes * 60)
+      setCountdown(nextMinutes * 60)
       setIsRunning(true)
       setStartTime(breakStart)
       setDistractions(0)
       setCompleted(false)
     }
-  }, [isRunning, timeLeft, guest, sessionId, startTime, durationMinutes, taskId, notes, distractions, autoBreak, sessionType, settings])
+  }
+  // The interval outlives a render, so it calls the latest version
+  useEffect(() => {
+    finishRef.current = finishSession
+  })
 
   function formatTime(seconds: number) {
     const m = Math.floor(seconds / 60)
@@ -222,7 +235,7 @@ export function FocusTimer({
     setOverrideAvailable(false)
     setSessionType(type)
     setDurationMinutes(minutes)
-    setTimeLeft(minutes * 60)
+    setCountdown(minutes * 60)
     setIsRunning(false)
     setStartTime(null)
     setDistractions(0)
@@ -239,7 +252,7 @@ export function FocusTimer({
     setOverrideAvailable(false)
     setDurationMinutes(minutes)
     setIsRunning(false)
-    setTimeLeft(minutes * 60)
+    setCountdown(minutes * 60)
     setStartTime(null)
     setDistractions(0)
     setCompleted(false)

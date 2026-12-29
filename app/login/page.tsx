@@ -1,56 +1,23 @@
-import { isGuestMode } from "@/lib/auth-mode-server"
 import { Sky } from "@/components/shell/sky"
 import Link from "next/link"
-import { createClient } from "@/utils/supabase/server"
 import { redirect } from "next/navigation"
 
+import { signIn } from "@/app/actions/auth"
+import { AuthMessage } from "@/components/auth/auth-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { getCloudSession } from "@/lib/neon/auth"
 
 export default async function Login({
   searchParams,
 }: {
-  searchParams: Promise<{ message: string }>
+  searchParams: Promise<{ message?: string | string[]; error?: string | string[] }>
 }) {
-  const authDisabled = isGuestMode()
-  if (authDisabled) {
-    redirect("/")
-  }
-  const { message } = await searchParams
-
-  const signIn = async (formData: FormData) => {
-    "use server"
-
-    const email = formData.get("email") as string
-    const password = formData.get("password") as string
-    try {
-      const supabase = await createClient()
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      })
-        
-      if (error) {
-        return redirect("/login?message=Could not authenticate user")
-      }
-
-      return redirect("/")
-    } catch (err: unknown) {
-      if (err instanceof Error && err.message === 'NEXT_REDIRECT') {
-        throw err;
-      }
-      console.error("Login Error:", err)
-      const errMessage = err instanceof Error ? err.message : String(err)
-      return redirect(
-        `/login?message=Supabase connection failed. Details: ${encodeURIComponent(errMessage)}`
-      )
-    }
-  }
-
-  // "Check email to continue sign in process" arrives here after signing up; it is
-  // a notice, not a failure, so it is read out politely and not styled as an error.
-  const isNotice = !!message && /^check /i.test(message)
+  if ((await getCloudSession()).status === "signed-in") redirect("/app/journal")
+  const { message, error } = await searchParams
+  // A failed verification link comes back from Neon with its own `error`
+  if (error) redirect("/verify-email?message=link-invalid")
 
   return (
     <main className="relative grid min-h-dvh place-items-center px-5 py-12">
@@ -59,19 +26,10 @@ export default async function Login({
       <p className="text-sm font-medium">MindOS</p>
       <h1 className="mt-6 text-[28px]">Log in</h1>
       <p className="mt-2 text-pretty text-sm text-muted-foreground">
-        Enter your email and password to continue.
+        Your account journal is separate from anything saved in this browser.
       </p>
 
-      {message &&
-        (isNotice ? (
-          <p role="status" className="mt-6 text-sm text-foreground">
-            {message}
-          </p>
-        ) : (
-          <p role="alert" className="mt-6 text-sm text-destructive dark:text-[color-mix(in_srgb,var(--destructive)_70%,white)]">
-            {message}
-          </p>
-        ))}
+      <AuthMessage code={message} />
 
       <form action={signIn} className="mt-8 grid gap-5">
         <div className="grid gap-2">
@@ -115,6 +73,14 @@ export default async function Login({
           className="rounded-sm text-foreground underline underline-offset-4 decoration-[var(--text-3)] hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Sign up
+        </Link>
+      </p>
+      <p className="mt-3 text-sm text-muted-foreground">
+        <Link
+          href="/"
+          className="rounded-sm text-foreground underline underline-offset-4 decoration-[var(--text-3)] hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Use MindOS without an account
         </Link>
       </p>
       </div>

@@ -1,19 +1,26 @@
-import { isGuestMode } from "@/lib/auth-mode-server"
+import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { Sky } from "@/components/shell/sky"
 
+import { AuthMessage } from "@/components/auth/auth-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { updatePassword } from "@/app/actions/auth"
+import { resetTokenSchema } from "@/lib/validations"
+
+// The address holds a one-time token, so never send it to another site
+export const metadata: Metadata = { referrer: "same-origin" }
 
 export default async function ResetPassword({
   searchParams,
 }: {
-  searchParams: Promise<{ message: string }>
+  searchParams: Promise<{ token?: string | string[]; error?: string | string[]; message?: string | string[] }>
 }) {
-  if (isGuestMode()) redirect("/")
-  const { message } = await searchParams
+  // The emailed link goes to Neon Auth, which checks it and returns here with a token or an error
+  const { token, error, message } = await searchParams
+  const parsedToken = resetTokenSchema.safeParse(token)
+  if (error || !parsedToken.success) redirect("/forgot-password?message=link-invalid")
 
   return (
     <main className="relative grid min-h-dvh place-items-center px-5 py-12">
@@ -22,16 +29,13 @@ export default async function ResetPassword({
       <p className="text-sm font-medium">MindOS</p>
       <h1 className="mt-6 text-[28px]">Reset your password</h1>
       <p className="mt-2 text-pretty text-sm text-muted-foreground">
-        Enter your new password below.
+        Choose a new password of at least 8 characters.
       </p>
 
-      {message && (
-        <p role="alert" className="mt-6 text-sm text-destructive dark:text-[color-mix(in_srgb,var(--destructive)_70%,white)]">
-          {message}
-        </p>
-      )}
+      <AuthMessage code={message} />
 
       <form action={updatePassword} className="mt-8 grid gap-5">
+        <input type="hidden" name="token" value={parsedToken.data} />
         <div className="grid gap-2">
           <Label htmlFor="password">New password</Label>
           <Input
@@ -39,6 +43,8 @@ export default async function ResetPassword({
             type="password"
             name="password"
             autoComplete="new-password"
+            minLength={8}
+            maxLength={128}
             required
             className="h-11"
           />
@@ -50,6 +56,8 @@ export default async function ResetPassword({
             type="password"
             name="confirmPassword"
             autoComplete="new-password"
+            minLength={8}
+            maxLength={128}
             required
             className="h-11"
           />

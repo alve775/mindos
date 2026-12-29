@@ -10,13 +10,21 @@ export const checkinSchema = z.object({
 })
 
 export const journalSchema = z.object({
-  title: z.string().trim().max(200).optional(),
-  content: z.string().trim().min(1, "Entry cannot be empty"),
-  tags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
+  title: z.string().trim().max(200, "Title is too long. Keep it to 200 characters or fewer.").optional(),
+  content: z.string().trim().min(1, "Entry cannot be empty").max(50_000, "Entry is too long. Keep it under 50,000 characters."),
+  tags: z
+    .array(z.string().trim().min(1, "Tags can't be empty.").max(50, "A tag is too long. Keep each one to 50 characters or fewer."))
+    .max(20, "Too many tags. Use 20 or fewer.")
+    .default([]),
   mood: z.number().int().min(1).max(10).optional(),
 })
 
 export type JournalInput = z.input<typeof journalSchema>
+
+export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email())
+export const passwordSchema = z.string().min(8).max(128)
+export const verificationCodeSchema = z.string().trim().regex(/^\d{4,10}$/)
+export const resetTokenSchema = z.string().max(512).regex(/^[\w-]+$/)
 
 export const taskSchema = z.object({
   title: z.string().min(1, "Title is required"),

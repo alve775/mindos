@@ -1,8 +1,7 @@
-import { isGuestMode } from "@/lib/auth-mode-server"
-import { redirect } from "next/navigation"
 import { Sky } from "@/components/shell/sky"
 
 import Link from "next/link"
+import { AuthMessage } from "@/components/auth/auth-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -11,13 +10,9 @@ import { resetPasswordForEmail } from "@/app/actions/auth"
 export default async function ForgotPassword({
   searchParams,
 }: {
-  searchParams: Promise<{ message: string }>
+  searchParams: Promise<{ message?: string | string[] }>
 }) {
-  if (isGuestMode()) redirect("/")
   const { message } = await searchParams
-
-  // "Check your email for the reset link" is the success message; anything else is a failure.
-  const isNotice = !!message && /^check /i.test(message)
 
   return (
     <main className="relative grid min-h-dvh place-items-center px-5 py-12">
@@ -29,16 +24,7 @@ export default async function ForgotPassword({
         Enter your email and we will send you a link to reset it.
       </p>
 
-      {message &&
-        (isNotice ? (
-          <p role="status" className="mt-6 text-sm text-foreground">
-            {message}
-          </p>
-        ) : (
-          <p role="alert" className="mt-6 text-sm text-destructive dark:text-[color-mix(in_srgb,var(--destructive)_70%,white)]">
-            {message}
-          </p>
-        ))}
+      <AuthMessage code={message} />
 
       <form action={resetPasswordForEmail} className="mt-8 grid gap-5">
         <div className="grid gap-2">

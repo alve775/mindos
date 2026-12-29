@@ -204,6 +204,7 @@ describe("Focus timer lifecycle", () => {
   })
 
   it("cleans up a demo timer in the demo when switching, so nothing reaches personal data", () => {
+    vi.setSystemTime(new Date(2026, 11, 29, 12))
     props.minutesOverride = 1
     store.enterDemoMode()
     const sample = store.listSessions().length

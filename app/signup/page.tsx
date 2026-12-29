@@ -1,46 +1,21 @@
-import { isGuestMode } from "@/lib/auth-mode-server"
 import { Sky } from "@/components/shell/sky"
 import Link from "next/link"
-import { headers } from "next/headers"
-import { createClient } from "@/utils/supabase/server"
 import { redirect } from "next/navigation"
 
+import { signUp } from "@/app/actions/auth"
+import { AuthMessage } from "@/components/auth/auth-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { getCloudSession } from "@/lib/neon/auth"
 
 export default async function Signup({
   searchParams,
 }: {
-  searchParams: Promise<{ message: string }>
+  searchParams: Promise<{ message?: string | string[] }>
 }) {
-  if (isGuestMode()) redirect("/")
+  if ((await getCloudSession()).status === "signed-in") redirect("/app/journal")
   const { message } = await searchParams
-
-  const signUp = async (formData: FormData) => {
-    "use server"
-    if (isGuestMode()) redirect("/")
-
-    const origin = (await headers()).get("origin")
-    const email = formData.get("email") as string
-    const password = formData.get("password") as string
-    const supabase = await createClient()
-
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: `${origin}/auth/callback`,
-      },
-    })
-
-    if (error) {
-      console.error("Signup Error:", error.message)
-      return redirect(`/signup?message=Error: ${encodeURIComponent(error.message)}`)
-    }
-
-    return redirect("/login?message=Check email to continue sign in process")
-  }
 
   return (
     <main className="relative grid min-h-dvh place-items-center px-5 py-12">
@@ -49,14 +24,10 @@ export default async function Signup({
       <p className="text-sm font-medium">MindOS</p>
       <h1 className="mt-6 text-[28px]">Create an account</h1>
       <p className="mt-2 text-pretty text-sm text-muted-foreground">
-        Enter your email and choose a password to get started.
+        An account keeps a separate journal online. Nothing saved in this browser is copied to it.
       </p>
 
-      {message && (
-        <p role="alert" className="mt-6 text-sm text-destructive dark:text-[color-mix(in_srgb,var(--destructive)_70%,white)]">
-          {message}
-        </p>
-      )}
+      <AuthMessage code={message} />
 
       <form action={signUp} className="mt-8 grid gap-5">
         <div className="grid gap-2">
@@ -78,9 +49,13 @@ export default async function Signup({
             type="password"
             name="password"
             autoComplete="new-password"
+            minLength={8}
+            maxLength={128}
+            aria-describedby="password-rules"
             required
             className="h-11"
           />
+          <p id="password-rules" className="text-sm text-muted-foreground">At least 8 characters.</p>
         </div>
         <Button type="submit" size="lg" className="w-full">
           Create an account
@@ -94,6 +69,14 @@ export default async function Signup({
           className="rounded-sm text-foreground underline underline-offset-4 decoration-[var(--text-3)] hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Sign in
+        </Link>
+      </p>
+      <p className="mt-3 text-sm text-muted-foreground">
+        <Link
+          href="/"
+          className="rounded-sm text-foreground underline underline-offset-4 decoration-[var(--text-3)] hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Use MindOS without an account
         </Link>
       </p>
       </div>

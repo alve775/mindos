@@ -4,26 +4,16 @@ import { DayModeSync } from "@/components/shell/day-mode-sync"
 import { DemoBanner } from "@/components/guest/demo-banner"
 import { ModeBoundary } from "@/components/guest/mode-boundary"
 import { StorageNotice } from "@/components/guest/storage-notice"
-import { createClient } from "@/utils/supabase/server"
 import { getUserToday } from "@/lib/timezone-server"
-import { isGuestMode } from "@/lib/auth-mode-server"
 import { GuestModeProvider } from "@/components/guest-mode-provider"
 
+// Everything here is browser-only, even for someone with an account: no auth or database calls.
+// The account journal is under /app.
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const guest = isGuestMode()
   const today = await getUserToday()
-  // Signed-in hard-day state needs today's check-in on every page; guests read it in the browser
-  let checkin = null
-  if (!guest) {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) {
-      checkin = (await supabase.from("daily_checkins").select("date, mood, stress, sleep_hours").eq("user_id", user.id).eq("date", today).maybeSingle()).data
-    }
-  }
 
   return (
-    <GuestModeProvider guest={guest}>
+    <GuestModeProvider guest>
       <div className="relative min-h-screen lg:grid lg:grid-cols-[76px_minmax(0,1fr)]">
         <Nav />
         <main className="relative min-w-0 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-0">
@@ -35,7 +25,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <ModeBoundary>{children}</ModeBoundary>
           </div>
         </main>
-        <DayModeSync serverCheckin={checkin} serverToday={today} />
+        <DayModeSync serverCheckin={null} serverToday={today} />
       </div>
     </GuestModeProvider>
   )

@@ -7,23 +7,18 @@ import FocusPage from "@/app/(dashboard)/focus/page"
 import TasksPage from "@/app/(dashboard)/tasks/page"
 import InsightsPage from "@/app/(dashboard)/insights/page"
 import SettingsPage from "@/app/(dashboard)/settings/page"
-import Signup from "@/app/signup/page"
-import ForgotPassword from "@/app/forgot-password/page"
-import ResetPassword from "@/app/reset-password/page"
-import { GET as authCallbackGet } from "@/app/auth/callback/route"
+import JournalPage from "@/app/(dashboard)/journal/page"
 import { DashboardView } from "@/components/dashboard/dashboard-view"
 import { buildWeek } from "@/lib/day-state"
 
-const createClientSpy = vi.fn(async () => ({
-  auth: { getUser: async () => ({ data: { user: null } }) },
-}))
-const redirectSpy = vi.fn((url: string) => {
-  throw new Error(`NEXT_REDIRECT:${url}`)
-})
+const createClientSpy = vi.fn()
+const getCloudSessionSpy = vi.fn()
+const queryJournalSpy = vi.fn()
 
 vi.mock("@/utils/supabase/server", () => ({ createClient: () => createClientSpy() }))
+vi.mock("@/lib/neon/auth", () => ({ getCloudSession: () => getCloudSessionSpy(), getAuth: () => getCloudSessionSpy() }))
+vi.mock("@/lib/neon/journal", () => ({ listJournalEntries: () => queryJournalSpy() }))
 vi.mock("next/navigation", () => ({
-  redirect: (url: string) => redirectSpy(url),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/dashboard",
 }))
@@ -40,17 +35,16 @@ vi.mock("@/lib/metrics-feedback", () => ({ showMetricsWarning: vi.fn() }))
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.unstubAllEnvs())
 
-describe("server-to-browser guest mode", () => {
-  it.each([
-    ["true", undefined, true],
-    ["true", "false", true],
-    [undefined, "true", true],
-    ["false", "true", true],
-    ["false", "false", false],
-    [undefined, undefined, false],
-  ])("AUTH_DISABLED=%s and NEXT_PUBLIC_AUTH_DISABLED=%s select guest=%s throughout the dashboard", async (privateFlag, publicFlag, guest) => {
-    vi.stubEnv("AUTH_DISABLED", privateFlag)
-    vi.stubEnv("NEXT_PUBLIC_AUTH_DISABLED", publicFlag)
+function expectNoAccountCalls() {
+  expect(createClientSpy).not.toHaveBeenCalled()
+  expect(getCloudSessionSpy).not.toHaveBeenCalled()
+  expect(queryJournalSpy).not.toHaveBeenCalled()
+}
+
+describe("browser-only pages", () => {
+  it.each([["false"], ["true"], [undefined]])("stay browser-only when the old AUTH_DISABLED flag is %s", async flag => {
+    vi.stubEnv("AUTH_DISABLED", flag)
+    vi.stubEnv("NEXT_PUBLIC_AUTH_DISABLED", flag)
     const children = createElement(DashboardView, {
       user: { email: "test@example.com" }, serverToday: "2026-10-14", checkin: null,
       tasks: [], metrics: null, week: buildWeek("2026-10-14", {}, {}),
@@ -58,29 +52,18 @@ describe("server-to-browser guest mode", () => {
     })
     const markup = renderToStaticMarkup(await DashboardLayout({ children }))
     // Guest data is browser-local, so Today waits for hydration instead of showing account data.
-    expect(markup.includes("25 of 120 min")).toBe(!guest)
-    expect(markup.includes('class="min-h-[70vh]"')).toBe(guest)
-    expect(createClientSpy).toHaveBeenCalledTimes(guest ? 0 : 1)
+    expect(markup).not.toContain("25 of 120 min")
+    expect(markup).toContain('class="min-h-[70vh]"')
+    expectNoAccountCalls()
   })
 
-  it("skips createClient across all dashboard pages in guest mode", async () => {
-    vi.stubEnv("AUTH_DISABLED", "true")
+  it("never ask who is signed in or query an account", async () => {
     await DashboardPage()
     await FocusPage({ searchParams: Promise.resolve({}) })
-    await TasksPage()
-    await InsightsPage()
-    await SettingsPage()
-    expect(createClientSpy).not.toHaveBeenCalled()
-  })
-
-  it("redirects signup, password pages and auth callback to / in guest mode", async () => {
-    vi.stubEnv("AUTH_DISABLED", "true")
-    await expect(Signup({ searchParams: Promise.resolve({ message: "" }) })).rejects.toThrow("NEXT_REDIRECT:/")
-    await expect(ForgotPassword({ searchParams: Promise.resolve({ message: "" }) })).rejects.toThrow("NEXT_REDIRECT:/")
-    await expect(ResetPassword({ searchParams: Promise.resolve({ message: "" }) })).rejects.toThrow("NEXT_REDIRECT:/")
-    const response = await authCallbackGet(new Request("https://app.example/auth/callback?code=abc&redirect_to=/reset-password"))
-    expect(response.status).toBe(307)
-    expect(response.headers.get("location")).toBe("https://app.example/")
-    expect(createClientSpy).not.toHaveBeenCalled()
+    await JournalPage()
+    TasksPage()
+    InsightsPage()
+    SettingsPage()
+    expectNoAccountCalls()
   })
 })
