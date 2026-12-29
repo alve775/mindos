@@ -33,9 +33,6 @@ export async function updatePassword(formData: FormData) {
   const confirmPassword = formData.get("confirmPassword") as string
   const supabase = await createClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
-  console.log("Update Password Action User:", user?.email)
-
   if (password !== confirmPassword) {
     return redirect("/reset-password?message=Passwords do not match")
   }
@@ -45,7 +42,7 @@ export async function updatePassword(formData: FormData) {
   })
 
   if (error) {
-    console.error("Error updating password:", error)
+    console.error("Error updating password:", error.message)
     return redirect("/reset-password?message=Could not update password: " + error.message)
   }
 

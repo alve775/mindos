@@ -11,33 +11,32 @@ export const metadata = {
 }
 
 export default async function InsightsPage() {
-  const authDisabled = isGuestMode()
+  if (isGuestMode()) {
+    return <InsightsView data={[]} guestMode />
+  }
+
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   
-  if (!user && !authDisabled) redirect("/login")
+  if (!user) redirect("/login")
 
   // Anchor the 30-day window to the user's local "today", not the server clock
   const today = await getUserToday()
   const last30DaysStr = format(subDays(parseISO(today), 30), "yyyy-MM-dd")
 
-  const { data: checkins } = user
-    ? await supabase
-        .from("daily_checkins")
-        .select("date, mood, stress, sleep_hours, energy")
-        .eq("user_id", user.id)
-        .gte("date", last30DaysStr)
-        .order("date", { ascending: true })
-    : { data: [] }
+  const { data: checkins } = await supabase
+    .from("daily_checkins")
+    .select("date, mood, stress, sleep_hours, energy")
+    .eq("user_id", user.id)
+    .gte("date", last30DaysStr)
+    .order("date", { ascending: true })
 
-  const { data: metrics } = user
-    ? await supabase
-        .from("computed_daily_metrics")
-        .select("date, load_score, total_focus_minutes")
-        .eq("user_id", user.id)
-        .gte("date", last30DaysStr)
-        .order("date", { ascending: true })
-    : { data: [] }
+  const { data: metrics } = await supabase
+    .from("computed_daily_metrics")
+    .select("date, load_score, total_focus_minutes")
+    .eq("user_id", user.id)
+    .gte("date", last30DaysStr)
+    .order("date", { ascending: true })
 
   // Merge Data
   // Create a map of date -> data
@@ -61,5 +60,5 @@ export default async function InsightsPage() {
       ...values
   })).sort((a, b) => a.date.localeCompare(b.date))
 
-  return <InsightsView data={mergedData} guestMode={authDisabled} />
+  return <InsightsView data={mergedData} guestMode={false} />
 }

@@ -200,6 +200,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
        form.append("priority", formData.priority)
        if (formData.category) form.append("category", formData.category)
        if (formData.due_date) form.append("due_date", format(formData.due_date, "yyyy-MM-dd"))
+       if (formData.estimated_minutes) form.append("estimated_minutes", formData.estimated_minutes)
        if (editingTask) {
          const updates = {
            title: formData.title,
@@ -222,7 +223,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
            setIsDialogOpen(false)
            resetForm()
          } else {
-           toast.error("Failed to create task")
+           toast.error(typeof result.error === "string" ? result.error : "Failed to create task")
          }
        }
   }

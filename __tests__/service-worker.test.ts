@@ -6,7 +6,7 @@ const origin = "https://mindos.test"
 const source = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8")
 
 // Execute the shipped worker with an in-memory CacheStorage and network boundary.
-function worker() {
+function worker(hostname = "mindos.test") {
   const stores = new Map<string, Map<string, Response>>()
   const handlers = new Map<string, (event: unknown) => void>()
   let offline = false
@@ -29,7 +29,7 @@ function worker() {
     },
   }
   runInNewContext(source, {
-    self: { location: { origin }, addEventListener: (type: string, callback: (event: unknown) => void) => handlers.set(type, callback), skipWaiting: async () => {}, clients: { claim: async () => {} } },
+    self: { location: { origin, hostname }, addEventListener: (type: string, callback: (event: unknown) => void) => handlers.set(type, callback), skipWaiting: async () => {}, clients: { claim: async () => {} } },
     caches, URL,
     fetch: async () => { if (offline) throw new Error("Offline"); return networkResponse.clone() },
   })
@@ -109,6 +109,12 @@ describe("offline cache privacy", () => {
     await sw.fetch(path)
     sw.offline()
     expect(await (await sw.fetch(path))!.text()).toBe("bundled asset")
+  })
+
+  it("never keeps scripts on this computer, where a cached copy would hide code changes", async () => {
+    const sw = worker("localhost")
+    expect(await sw.fetch("/_next/static/chunks/app.js")).toBeUndefined()
+    expect(await (await sw.fetch("/icon-192x192.png"))!.text()).toBe("public asset")
   })
 
   it.each<RequestInit>([

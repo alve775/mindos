@@ -17,30 +17,38 @@ export default async function FocusPage({
   searchParams: Promise<{ autostart?: string | string[]; minutes?: string | string[] }>
 }) {
   const { autostart, minutes } = await searchParams
-  const authDisabled = isGuestMode()
+  const minutesOverride = parseMinutesOverride(typeof minutes === "string" ? minutes : undefined)
+  if (isGuestMode()) {
+    return (
+      <FocusTimer
+        tasks={[]}
+        autoStart={autostart === "1"}
+        minutesOverride={minutesOverride}
+        heading={<h1 className="text-[34px] sm:text-[44px]">Focus</h1>}
+        history={<FocusHistory />}
+      />
+    )
+  }
+
   const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()
 
-  if (!user && !authDisabled) redirect("/login")
+  if (!user) redirect("/login")
 
-  const { data: tasks } = user
-    ? await supabase
-        .from("tasks")
-        .select("id, title")
-        .eq("user_id", user.id)
-        .eq("status", "todo")
-    : { data: [] }
+  const { data: tasks } = await supabase
+    .from("tasks")
+    .select("id, title")
+    .eq("user_id", user.id)
+    .eq("status", "todo")
 
-  const { data: history } = user
-    ? await supabase
-        .from("focus_sessions")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(10)
-    : { data: [] }
+  const { data: history } = await supabase
+    .from("focus_sessions")
+    .select("*")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(10)
 
   // Signed-in sessions are only saved once they finish, and only focus sessions are saved
   const rows: HistoryRow[] = (history ?? []).map((session) => ({
@@ -59,9 +67,9 @@ export default async function FocusPage({
     <FocusTimer
       tasks={tasks || []}
       autoStart={autostart === "1"}
-      minutesOverride={parseMinutesOverride(typeof minutes === "string" ? minutes : undefined)}
+      minutesOverride={minutesOverride}
       heading={<h1 className="text-[34px] sm:text-[44px]">Focus</h1>}
-      history={authDisabled ? <FocusHistory /> : <SessionHistory rows={rows} />}
+      history={<SessionHistory rows={rows} />}
     />
   )
 }

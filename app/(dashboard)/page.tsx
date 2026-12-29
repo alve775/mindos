@@ -11,16 +11,29 @@ export const metadata = {
 }
 
 export default async function DashboardPage() {
-  const authDisabled = isGuestMode()
+  const today = await getUserToday()
+  if (isGuestMode()) {
+    return (
+      <DashboardView
+        user={{ email: "guest" }}
+        checkin={null}
+        tasks={[]}
+        metrics={null}
+        week={buildWeek(today, {}, {})}
+        streak={0}
+        focusMinutesToday={0}
+        serverToday={today}
+        checkinDates={[]}
+      />
+    )
+  }
 
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  if (!user && !authDisabled) {
+  if (!user) {
     redirect("/login")
   }
-
-  const today = await getUserToday()
   // 85 days covers the 12-week streak calendar (84 days) plus today.
   const since = lastNDates(today, 85)[0]
   const weekStart = lastNDates(today, 7)[0]

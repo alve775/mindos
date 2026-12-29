@@ -1,9 +1,11 @@
-// Client-side data store wrapper for guest mode (localStorage)
-// One persisted snapshot makes imports atomic; legacy per-table keys remain readable.
+// Client-side data store wrapper for guest mode (localStorage).
+// Personal data lives under `mindos:data:v1` (with legacy per-table keys still readable).
+// Demo data lives under its own isolated `mindos:demo:v1` key with per-tab selection in sessionStorage.
 
 import { format } from "date-fns"
 import { computeLoadScore, summarizeSessions } from "@/lib/cognitive-score"
 import { guestDataImportSchema, guestDataSchema } from "@/lib/guest-data-schema"
+import { buildSampleData, type GuestSnapshot } from "@/lib/sample-data"
 
 export type Checkin = {
   date: string
@@ -68,6 +70,9 @@ const DEFAULT_SETTINGS: Settings = {
 
 const NS = "mindos"
 const SNAPSHOT_KEY = `${NS}:data:v1`
+const DEMO_SNAPSHOT_KEY = `${NS}:demo:v1`
+const DEMO_DATE_KEY = `${NS}:demo:date`
+const TAB_MODE_KEY = `${NS}:tab-mode`
 const keys = {
   checkins: `${NS}:checkins`,
   tasks: `${NS}:tasks`,
@@ -76,8 +81,280 @@ const keys = {
   settings: `${NS}:settings`,
 }
 
+type TabMode = "demo" | "personal"
+export type GuestViewMode = "demo" | "personal" | "welcome" | "unreadable"
+export type PersonalStorageStatus = "empty" | "has_data" | "unreadable"
+
 type Listener = () => void
 const listeners = new Set<Listener>()
+
+let activeModeCache: TabMode | null = null
+let urlDemoConsumed = false
+let inMemoryDemoSnapshot: GuestSnapshot | null = null
+let inMemoryDemoDate: string | null = null
+
+// Internal caches to keep snapshot identity stable between renders
+let cacheCheckins: Checkin[] | null = null
+let cacheTasks: Task[] | null = null
+let cacheJournal: JournalEntry[] | null = null
+let cacheSessions: FocusSession[] | null = null
+let cacheSettings: Settings | null = null
+
+function clearCaches() {
+  cacheCheckins = cacheTasks = cacheJournal = cacheSessions = null
+  cacheSettings = null
+}
+
+function setCachesFromSnapshot(data: GuestSnapshot) {
+  cacheCheckins = data.checkins
+  cacheTasks = data.tasks
+  cacheJournal = data.journal
+  cacheSessions = data.focusSessions
+  cacheSettings = data.settings
+}
+
+function safeSessionGet(key: string): string | null {
+  try {
+    return window.sessionStorage?.getItem(key) ?? null
+  } catch {
+    return null
+  }
+}
+
+function safeSessionSet(key: string, value: string) {
+  try {
+    window.sessionStorage?.setItem(key, value)
+  } catch {
+    // Blocked sessionStorage still keeps the mode in memory for the current document.
+  }
+}
+
+function hasDemoQueryParam(): boolean {
+  try {
+    const search = window.location?.search
+    if (!search) return false
+    return new URLSearchParams(search).get("demo") === "1"
+  } catch {
+    return false
+  }
+}
+
+function stripDemoQueryParam() {
+  try {
+    const href = window.location?.href
+    if (!href || !window.history?.replaceState) return
+    const url = new URL(href)
+    if (!url.searchParams.has("demo")) return
+    url.searchParams.delete("demo")
+    const next = `${url.pathname}${url.search}${url.hash}`
+    // A null state tells the Next.js router to adopt the new address. With its own state reused, the
+    // router puts ?demo=1 back.
+    window.history.replaceState(null, "", next)
+  } catch {
+    // Ignore history API failures in restricted contexts.
+  }
+}
+
+function resolveTabMode(): TabMode | null {
+  if (typeof window === "undefined") return null
+  if (!urlDemoConsumed && hasDemoQueryParam()) {
+    urlDemoConsumed = true
+    activeModeCache = "demo"
+    safeSessionSet(TAB_MODE_KEY, "demo")
+    clearCaches()
+    return "demo"
+  }
+  if (activeModeCache) return activeModeCache
+  const stored = safeSessionGet(TAB_MODE_KEY)
+  if (stored === "demo" || stored === "personal") {
+    activeModeCache = stored
+    return stored
+  }
+  return null
+}
+
+export function isDemoMode(): boolean {
+  return resolveTabMode() === "demo"
+}
+
+function ensureDemoSnapshot(today: string = format(new Date(), "yyyy-MM-dd")): GuestSnapshot {
+  if (typeof window !== "undefined") {
+    try {
+      const storedDate = window.localStorage.getItem(DEMO_DATE_KEY)
+      const raw = window.localStorage.getItem(DEMO_SNAPSHOT_KEY)
+      if (storedDate === today && raw) {
+        const parsed = guestDataSchema.safeParse(JSON.parse(raw))
+        if (parsed.success) {
+          inMemoryDemoSnapshot = parsed.data
+          inMemoryDemoDate = today
+          return parsed.data
+        }
+      }
+    } catch {
+      if (inMemoryDemoSnapshot && inMemoryDemoDate === today) return inMemoryDemoSnapshot
+    }
+  } else if (inMemoryDemoSnapshot && inMemoryDemoDate === today) {
+    return inMemoryDemoSnapshot
+  }
+
+  const fresh = guestDataSchema.parse(buildSampleData(new Date()))
+  inMemoryDemoSnapshot = fresh
+  inMemoryDemoDate = today
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(DEMO_SNAPSHOT_KEY, JSON.stringify(fresh))
+      window.localStorage.setItem(DEMO_DATE_KEY, today)
+    } catch {
+      // Blocked/full storage still lets the recruiter browse the in-memory sample dataset.
+    }
+  }
+  return fresh
+}
+
+function isNonDefaultSettings(settings: Settings): boolean {
+  const defaultPomo = DEFAULT_SETTINGS.pomodoro!
+  const pomo = settings.pomodoro
+  return (
+    (settings.profileName !== undefined && settings.profileName !== DEFAULT_SETTINGS.profileName) ||
+    (settings.theme !== undefined && settings.theme !== DEFAULT_SETTINGS.theme) ||
+    (settings.weekStart !== undefined && settings.weekStart !== DEFAULT_SETTINGS.weekStart) ||
+    (pomo !== undefined && (
+      pomo.focus !== defaultPomo.focus ||
+      pomo.short !== defaultPomo.short ||
+      pomo.long !== defaultPomo.long
+    ))
+  )
+}
+
+export function inspectPersonalStorage(): PersonalStorageStatus {
+  if (typeof window === "undefined") return "empty"
+  try {
+    const rawSnapshot = window.localStorage.getItem(SNAPSHOT_KEY)
+    if (rawSnapshot !== null) {
+      const parsed = guestDataSchema.safeParse(JSON.parse(rawSnapshot))
+      if (!parsed.success) return "unreadable"
+      const data = parsed.data
+      const hasContent =
+        data.checkins.length > 0 ||
+        data.tasks.length > 0 ||
+        data.journal.length > 0 ||
+        data.focusSessions.length > 0 ||
+        isNonDefaultSettings(data.settings)
+      return hasContent ? "has_data" : "empty"
+    }
+
+    let hasLegacyData = false
+    for (const key of Object.keys(keys) as Array<keyof typeof keys>) {
+      const raw = window.localStorage.getItem(keys[key])
+      if (raw === null) continue
+      const parsed = guestDataSchema.shape[key].safeParse(JSON.parse(raw))
+      if (!parsed.success) return "unreadable"
+      if (Array.isArray(parsed.data)) {
+        if (parsed.data.length > 0) hasLegacyData = true
+      } else if (isNonDefaultSettings(parsed.data as Settings)) {
+        hasLegacyData = true
+      }
+    }
+    return hasLegacyData ? "has_data" : "empty"
+  } catch {
+    return "unreadable"
+  }
+}
+
+export function getGuestViewMode(): GuestViewMode {
+  if (typeof window === "undefined") return "personal"
+  if (isDemoMode()) return "demo"
+  const personalStatus = inspectPersonalStorage()
+  if (personalStatus === "unreadable") return "unreadable"
+  if (personalStatus === "has_data") return "personal"
+  if (resolveTabMode() === "personal") return "personal"
+  return "welcome"
+}
+
+// Grows on every switch between demo and personal data. Pages use it to start again from a clean
+// state, and slow work (a file import) uses it to notice that the data underneath has changed.
+let modeEpoch = 0
+export function getModeEpoch() {
+  return modeEpoch
+}
+
+// Pages register unfinished work here. `unsaved` names what would be lost, or returns null.
+// `discard` runs before the switch, while the old store is still active, so an unfinished demo
+// session is removed from the demo and never touches personal data.
+export type ModeGuard = { unsaved: () => string | null; discard?: () => void }
+const modeGuards = new Set<ModeGuard>()
+
+export function registerModeGuard(guard: ModeGuard) {
+  modeGuards.add(guard)
+  return () => {
+    modeGuards.delete(guard)
+  }
+}
+
+export function unsavedBeforeSwitch(): string | null {
+  for (const guard of modeGuards) {
+    const unsaved = guard.unsaved()
+    if (unsaved) return unsaved
+  }
+  return null
+}
+
+function switchMode(mode: TabMode) {
+  modeGuards.forEach(guard => guard.discard?.())
+  urlDemoConsumed = true
+  activeModeCache = mode
+  if (typeof window !== "undefined") {
+    safeSessionSet(TAB_MODE_KEY, mode)
+    if (mode === "personal") stripDemoQueryParam()
+  }
+  clearCaches()
+  if (mode === "demo") setCachesFromSnapshot(ensureDemoSnapshot())
+  modeEpoch++
+  notify()
+}
+
+export function enterDemoMode() {
+  switchMode("demo")
+}
+
+export function startPersonalMode() {
+  switchMode("personal")
+}
+
+export function exitDemoMode() {
+  switchMode("personal")
+}
+
+// Puts the sample data back and restarts the open page, which may be showing something now gone.
+export function restoreDemo() {
+  if (!isDemoMode()) return
+  resetAll()
+  modeGuards.forEach(guard => guard.discard?.())
+  modeEpoch++
+  notify()
+}
+
+export function refreshDemoIfStale(today: string) {
+  if (!isDemoMode()) return
+  if (typeof window !== "undefined") {
+    try {
+      const storedDate = window.localStorage.getItem(DEMO_DATE_KEY)
+      if (storedDate === today && inMemoryDemoDate === today) return
+      if (storedDate === today && window.localStorage.getItem(DEMO_SNAPSHOT_KEY)) return
+    } catch {
+      if (inMemoryDemoDate === today) return
+    }
+  } else if (inMemoryDemoDate === today) {
+    return
+  }
+  const fresh = ensureDemoSnapshot(today)
+  setCachesFromSnapshot(fresh)
+  notify()
+}
+
+export function stripDemoParamFromUrl() {
+  if (typeof window !== "undefined") stripDemoQueryParam()
+}
 
 export function subscribe(listener: Listener) {
   const first = listeners.size === 0
@@ -95,6 +372,9 @@ function notify() {
 
 function read<T>(key: keyof typeof keys, fallback: T): T {
   if (typeof window === "undefined") return fallback
+  if (isDemoMode()) {
+    return ensureDemoSnapshot()[key] as T
+  }
   try {
     const snapshot = window.localStorage.getItem(SNAPSHOT_KEY)
     if (snapshot) return guestDataSchema.parse(JSON.parse(snapshot))[key] as T
@@ -105,18 +385,16 @@ function read<T>(key: keyof typeof keys, fallback: T): T {
   }
 }
 
-// Internal caches to keep snapshot identity stable between renders
-let cacheCheckins: Checkin[] | null = null
-let cacheTasks: Task[] | null = null
-let cacheJournal: JournalEntry[] | null = null
-let cacheSessions: FocusSession[] | null = null
-let cacheSettings: Settings | null = null
-
 function handleStorageChange(event: StorageEvent) {
   if (event.storageArea && event.storageArea !== window.localStorage) return
-  if (event.key !== null && event.key !== SNAPSHOT_KEY && !Object.values(keys).includes(event.key)) return
-  cacheCheckins = cacheTasks = cacheJournal = cacheSessions = null
-  cacheSettings = null
+  if (event.key !== null) {
+    if (isDemoMode()) {
+      if (event.key !== DEMO_SNAPSHOT_KEY && event.key !== DEMO_DATE_KEY) return
+    } else {
+      if (event.key !== SNAPSHOT_KEY && !Object.values(keys).includes(event.key)) return
+    }
+  }
+  clearCaches()
   notify()
 }
 
@@ -127,16 +405,60 @@ export class GuestStorageError extends Error {
   }
 }
 
+export class UnreadableDataError extends Error {
+  constructor() {
+    super("Your saved data can't be read, so nothing new was saved. Open Settings to download a copy, then reset.")
+    this.name = "UnreadableDataError"
+  }
+}
+
 // Publish new snapshots only after persistence succeeds. A failed write leaves caches and
 // subscribers untouched, so callers can retain their draft and safely offer a retry.
-function commit(updates: Partial<ReturnType<typeof exportAll>>) {
+function commit(updates: Partial<GuestSnapshot>) {
+  const demo = isDemoMode()
+  if (demo) {
+    const today = format(new Date(), "yyyy-MM-dd")
+    let current = ensureDemoSnapshot(today)
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.localStorage.getItem(DEMO_SNAPSHOT_KEY)
+        if (raw) {
+          const parsedLatest = guestDataSchema.safeParse(JSON.parse(raw))
+          if (parsedLatest.success) current = parsedLatest.data
+        }
+      } catch {
+        throw new GuestStorageError()
+      }
+    }
+    const parsed = guestDataSchema.safeParse({ ...current, ...updates })
+    if (!parsed.success) throw new Error("Some values are invalid. Check your input and try again. Your changes have not been saved.")
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(DEMO_SNAPSHOT_KEY, JSON.stringify(parsed.data))
+        window.localStorage.setItem(DEMO_DATE_KEY, today)
+      } catch {
+        throw new GuestStorageError()
+      }
+    }
+    inMemoryDemoSnapshot = parsed.data
+    inMemoryDemoDate = today
+    setCachesFromSnapshot(parsed.data)
+    notify()
+    return
+  }
+
+  // Saving a new snapshot would hide older records that could not be read, so stop here instead.
+  if (inspectPersonalStorage() === "unreadable") throw new UnreadableDataError()
+
   let current = exportAll()
   if (typeof window !== "undefined") {
     try {
       const raw = window.localStorage.getItem(SNAPSHOT_KEY)
       // Merge with the latest persisted state so a task save cannot overwrite another
-      // tab's journal or settings. The merged result is validated before any write.
-      if (raw) current = { ...current, ...JSON.parse(raw) }
+      // tab's journal or settings. Refuse to overwrite corrupt personal data.
+      if (raw !== null) {
+        current = guestDataSchema.parse(JSON.parse(raw))
+      }
     } catch {
       throw new GuestStorageError()
     }
@@ -150,11 +472,7 @@ function commit(updates: Partial<ReturnType<typeof exportAll>>) {
       throw new GuestStorageError()
     }
   }
-  cacheCheckins = parsed.data.checkins
-  cacheTasks = parsed.data.tasks
-  cacheJournal = parsed.data.journal
-  cacheSessions = parsed.data.focusSessions
-  cacheSettings = parsed.data.settings
+  setCachesFromSnapshot(parsed.data)
   notify()
 }
 
@@ -349,6 +667,16 @@ export function exportAll() {
   }
 }
 
+// The raw stored text, for when it can't be read as MindOS data. exportAll would return empty lists.
+export function exportUnreadable() {
+  const records: Record<string, string> = {}
+  for (const key of [SNAPSHOT_KEY, ...Object.values(keys)]) {
+    const raw = window.localStorage.getItem(key)
+    if (raw !== null) records[key] = raw
+  }
+  return { format: "mindos-raw-copy", exportedAt: new Date().toISOString(), records }
+}
+
 export function importAll(data: unknown) {
   const parsed = guestDataImportSchema.safeParse(data)
   if (!parsed.success) {
@@ -358,7 +686,45 @@ export function importAll(data: unknown) {
 }
 
 export function resetAll() {
-  commit({ checkins: [], tasks: [], journal: [], focusSessions: [], settings: DEFAULT_SETTINGS })
+  if (isDemoMode()) {
+    const today = format(new Date(), "yyyy-MM-dd")
+    const fresh = guestDataSchema.parse(buildSampleData(new Date()))
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(DEMO_SNAPSHOT_KEY, JSON.stringify(fresh))
+        window.localStorage.setItem(DEMO_DATE_KEY, today)
+      } catch {
+        throw new GuestStorageError()
+      }
+    }
+    inMemoryDemoSnapshot = fresh
+    inMemoryDemoDate = today
+    setCachesFromSnapshot(fresh)
+    notify()
+    return
+  }
+
+  // Personal reset explicitly replaces unreadable or existing personal data without touching demo storage.
+  // Keep this tab in personal mode so the user sees a clean empty state instead of jumping back to Welcome.
+  urlDemoConsumed = true
+  activeModeCache = "personal"
+  if (typeof window !== "undefined") safeSessionSet(TAB_MODE_KEY, "personal")
+  const empty = guestDataSchema.parse({
+    checkins: [],
+    tasks: [],
+    journal: [],
+    focusSessions: [],
+    settings: DEFAULT_SETTINGS,
+  })
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(empty))
+    } catch {
+      throw new GuestStorageError()
+    }
+  }
+  setCachesFromSnapshot(empty)
+  notify()
   // The empty snapshot is already committed. Also erase records left by older versions.
   if (typeof window !== "undefined") {
     try {

@@ -9,6 +9,7 @@ import { CheckinCard, type CheckinData } from "@/components/dashboard/checkin-ca
 import { TaskList } from "@/components/dashboard/task-list"
 import { Button } from "@/components/ui/button"
 import { Suggestion, SupportLink } from "@/components/wellbeing/suggestion"
+import { WelcomeScreen } from "@/components/guest/welcome-screen"
 import { useLocalDate } from "@/components/shell/use-local-date"
 import { LoadChart } from "@/components/today/load-chart"
 import { Rings } from "@/components/today/rings"
@@ -17,7 +18,7 @@ import { Widget } from "@/components/today/widget"
 import { StreakCalendar } from "@/components/today/streak-calendar"
 import { deriveGuestToday } from "@/components/today/today-data"
 import { buildWeek, checkinStreak, FOCUS_GOAL_MINUTES, isHardDay, loadWord, ringFractions, type WeekPoint } from "@/lib/day-state"
-import { getSettings, listCheckins, listJournal, listSessions, listTasks, subscribe } from "@/lib/dataStore"
+import { enterDemoMode, getGuestViewMode, getSettings, listCheckins, listJournal, listSessions, listTasks, subscribe } from "@/lib/dataStore"
 import type { Checkin, FocusSession, Task as GuestTask, JournalEntry } from "@/lib/dataStore"
 
 interface DashboardViewProps {
@@ -63,12 +64,13 @@ export function DashboardView(props: DashboardViewProps) {
 
 function DashboardDay({ user, serverToday, checkin, tasks, metrics, week, streak, checkinDates, focusMinutesToday, today }: DashboardViewProps & { today: string }) {
   const guest = useGuestMode()
+  const hydrated = useSyncExternalStore(subscribeNever, isClient, isServer)
+  const viewMode = useSyncExternalStore(subscribe, getGuestViewMode, () => "personal")
   const guestCheckins = useSyncExternalStore(subscribe, listCheckins, () => EMPTY_CHECKINS)
   const guestTasks = useSyncExternalStore(subscribe, listTasks, () => EMPTY_TASKS)
   const guestSessions = useSyncExternalStore(subscribe, listSessions, () => EMPTY_SESSIONS)
   const guestJournal = useSyncExternalStore(subscribe, listJournal, () => EMPTY_JOURNAL)
   const settings = useSyncExternalStore(subscribe, getSettings, getSettings)
-  const hydrated = useSyncExternalStore(subscribeNever, isClient, isServer)
   const [savedCheckin, setSavedCheckin] = useState<{
     date: string
     values: Required<CheckinData>
@@ -84,6 +86,30 @@ function DashboardDay({ user, serverToday, checkin, tasks, metrics, week, streak
   if (savedCheckin && !pendingServerSave) setSavedCheckin(null)
 
   if (guest && !hydrated) return <div className="min-h-[70vh]" />
+  if (guest && viewMode === "welcome") return <WelcomeScreen />
+  if (guest && viewMode === "unreadable") {
+    return (
+      <section aria-labelledby="unreadable-heading" className="grid min-h-[70vh] place-items-center py-8">
+        <div className="panel w-full max-w-lg p-7 sm:p-10">
+          <p className="section-label">MindOS</p>
+          <h1 id="unreadable-heading" className="mt-3 text-[28px] leading-tight sm:text-[34px]">
+            Saved browser data couldn&apos;t be read
+          </h1>
+          <p className="mt-4 text-base leading-relaxed text-muted-foreground">
+            Your existing personal data has not been changed or overwritten. You can explore with separate sample data or manage storage in Settings.
+          </p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Button type="button" size="lg" onClick={enterDemoMode}>
+              Explore with sample data
+            </Button>
+            <Button asChild size="lg" variant="outline">
+              <Link href="/settings">Open Settings</Link>
+            </Button>
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   const guestData = guest ? deriveGuestToday(today, guestCheckins, guestSessions, guestTasks) : null
   const optimistic = !guest && pendingServerSave?.date === today ? pendingServerSave.values : null

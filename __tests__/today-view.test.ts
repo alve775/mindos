@@ -27,7 +27,7 @@ describe("Today composition", () => {
     const markup = renderToStaticMarkup(createElement(DashboardView, base))
     expect(markup).toContain("How is your mood right now?")
     expect(markup).not.toContain("cognitive load today")
-    expect(markup).toContain("https://findahelpline.com/")
+    expect(markup).toContain("Find support")
     expect(markup).not.toContain("Get a suggestion")
     expect(markup).toContain("25 of 120 min")
     expect(markup).toContain("calm Not logged, sleep Not logged")

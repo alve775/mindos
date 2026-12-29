@@ -1,6 +1,7 @@
 "use client"
 
 import { useGuestMode } from "@/components/guest-mode-provider"
+import { useModeGuard } from "@/components/guest/use-mode-guard"
 import { useLocalDate } from "@/components/shell/use-local-date"
 import { Suggestion, SupportLink } from "@/components/wellbeing/suggestion"
 import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react"
@@ -9,12 +10,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { ScalePicker } from "@/components/ui/scale-picker"
 import { Label } from "@/components/ui/label"
-import { format } from "date-fns"
+import { format, parseISO } from "date-fns"
 import { toast } from "sonner"
 import { addJournalEntry, deleteJournalEntryLocal, listCheckins, listJournal, subscribe, updateJournalEntryLocal } from "@/lib/dataStore"
 import { tryGuestMutation } from "@/lib/guest-storage-feedback"
 import { createJournalEntry, deleteJournalEntry, updateJournalEntry } from "@/app/actions/journal"
 import type { Checkin, JournalEntry as GuestJournal } from "@/lib/dataStore"
+import { QUICK_TAGS } from "@/lib/wellbeing"
 import { cn } from "@/lib/utils"
 
 interface JournalViewProps {
@@ -24,7 +26,7 @@ interface JournalViewProps {
     mood: number
     energy: number
     stress: number
-    sleep_hours: number
+    sleep_hours: number | string | null
   } | null
   initialEntries: Array<{
     id: string
@@ -40,7 +42,6 @@ interface JournalViewProps {
 
 const EMPTY_ENTRIES: GuestJournal[] = []
 const EMPTY_CHECKINS: Checkin[] = []
-const QUICK_TAGS = ["Tired", "Overwhelmed", "Lonely", "Restless", "Support"]
 let lastGuestSnapshot: GuestJournal[] = EMPTY_ENTRIES
 
 // lib/dataStore adds and edits entries in its cached array in place, so that array's identity never
@@ -62,14 +63,19 @@ export function JournalView({ initialEntries, autoNew, serverToday, serverChecki
   const checkin = guest ? checkins.find(c => c.date === today)
     : serverCheckin?.date === today ? {
       mood: serverCheckin.mood, energy: serverCheckin.energy,
-      stress: serverCheckin.stress, sleepHours: serverCheckin.sleep_hours,
+      stress: serverCheckin.stress,
+      sleepHours: serverCheckin.sleep_hours == null ? null : Number(serverCheckin.sleep_hours),
     } : null
   const guestEntries = useSyncExternalStore(subscribe, getGuestJournalSnapshot, () => EMPTY_ENTRIES)
   const entries = guest
-    ? guestEntries
+    ? guestEntries.map(e => ({
+        ...e,
+        entryDate: format(new Date(e.createdAt), "yyyy-MM-dd"),
+      }))
     : initialEntries.map(e => ({
         id: e.id,
         createdAt: e.created_at,
+        entryDate: e.entry_date,
         title: e.title ?? "",
         body: e.content,
         tags: e.tags ?? [],
@@ -89,6 +95,12 @@ export function JournalView({ initialEntries, autoNew, serverToday, serverChecki
     return [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }, [entries])
   const selected = sorted.find(entry => entry.id === selectedId)
+  const isTodayEntry = !selected || selected.entryDate === today
+  const hasUnsavedText = selected
+    ? title !== (selected.title || "") || body !== (selected.body || "") ||
+      tagsArr.join() !== (selected.tags || []).join() || mood !== (selected.mood ? String(selected.mood) : "")
+    : Boolean(title.trim() || body.trim())
+  useModeGuard({ unsaved: () => (hasUnsavedText ? "Your unsaved journal text" : null) })
 
   const stats = useMemo(() => {
     const today = new Date()
@@ -144,7 +156,13 @@ export function JournalView({ initialEntries, autoNew, serverToday, serverChecki
 
     if (guest) {
       if (selectedId) {
-        if (!tryGuestMutation(() => updateJournalEntryLocal(selectedId, { title, body, tags: tagsArr, mood: moodVal })).success) return
+        const result = tryGuestMutation(() => updateJournalEntryLocal(selectedId, { title, body, tags: tagsArr, mood: moodVal }))
+        if (!result.success) return
+        if (!result.value) {
+          setSelectedId(null)
+          toast.error("That entry no longer exists. Save again to keep this text as a new entry.")
+          return
+        }
         toast.success("Entry updated")
       } else {
         const result = tryGuestMutation(() => addJournalEntry({ title, body, tags: tagsArr, mood: moodVal }))
@@ -307,7 +325,7 @@ export function JournalView({ initialEntries, autoNew, serverToday, serverChecki
                         type="button"
                         aria-pressed={selected}
                         onClick={() => setTags((selected ? tagsArr.filter(t => !matches(t)) : [...tagsArr, tag]).join(", "))}
-                        className="min-h-10 rounded-full border border-edge px-3 text-sm font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-foreground aria-pressed:text-background"
+                        className="min-h-10 rounded-full border border-edge px-3 py-1.5 text-left text-sm font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-foreground aria-pressed:text-background"
                       >
                         {tag}
                       </button>
@@ -346,14 +364,16 @@ export function JournalView({ initialEntries, autoNew, serverToday, serverChecki
               <div className="max-w-sm">
                 <h3 className="font-medium">Want a small next step?</h3>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Uses this entry’s tags and mood plus today’s check-in. No text analysis.
+                  {isTodayEntry
+                    ? "Uses this entry’s tags and mood plus today’s check-in. No text analysis."
+                    : "Uses this entry’s tags and mood. No text analysis."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-x-4">
                 <Suggestion
-                  key={today}
-                  entryDate={selected && format(new Date(selected.createdAt), "MMM d, yyyy")}
-                  input={{ tags: tagsArr, journalMood: mood ? Number(mood) : null, checkin }}
+                  key={selected ? selected.id : today}
+                  entryDate={selected && format(parseISO(selected.entryDate), "MMM d, yyyy")}
+                  input={{ tags: tagsArr, journalMood: mood ? Number(mood) : null, checkin: isTodayEntry ? checkin : null }}
                 />
                 <SupportLink />
               </div>

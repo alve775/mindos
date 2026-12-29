@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
+import { useModeGuard } from "@/components/guest/use-mode-guard"
 import { SessionRating } from "@/components/focus/session-rating"
 import { Dial } from "@/components/focus/dial"
 import { toast } from "sonner"
@@ -31,6 +32,7 @@ const SESSION_LABELS: Record<SessionType, string> = {
 }
 
 const MAX_NOTES_LENGTH = 2000
+const SESSION_GONE = "That session no longer exists, so it was not saved."
 const EMPTY_TASKS: GuestTask[] = []
 const SERVER_SETTINGS: Settings = {}
 
@@ -142,9 +144,17 @@ export function FocusTimer({
     setCompleted(true)
 
     if (guest) {
-      if (sessionId && !tryGuestMutation(() => completeSessionLocal(sessionId, endTime)).success) {
-        setUnsavedCompletion({ id: sessionId, endTime, type: sessionType })
-        return
+      if (sessionId) {
+        const result = tryGuestMutation(() => completeSessionLocal(sessionId, endTime))
+        if (!result.success) {
+          setUnsavedCompletion({ id: sessionId, endTime, type: sessionType })
+          return
+        }
+        if (!result.value) {
+          setSessionId(null)
+          toast.error(SESSION_GONE)
+          return
+        }
       }
       if (sessionType === "focus" && sessionId) setPending({ key: sessionId, id: sessionId })
     } else if (sessionType === "focus" && startTime) {
@@ -248,6 +258,7 @@ export function FocusTimer({
   // session, so the guest one is dropped too instead of staying "In progress" forever. A finished
   // session, or one still waiting on a storage retry, is real history and is kept.
   const abandonRef = useRef(() => {})
+  const abandoned = useRef(false)
   useEffect(() => {
     abandonRef.current = () => {
       if (sessionId && !completed && !unsavedCompletion) deleteSessionLocal(sessionId)
@@ -257,6 +268,7 @@ export function FocusTimer({
     if (!guest) return
     const abandon = () => {
       // Best effort: if storage is unavailable the page is going away anyway, so there is no one to tell
+      if (abandoned.current) return
       try { abandonRef.current() } catch {}
     }
     // A page kept in the back/forward cache can return with its timer still running, so leave it be
@@ -270,11 +282,27 @@ export function FocusTimer({
     }
   }, [guest])
 
+  // Switching between demo and personal data: clean up now, while the session's own store is active.
+  useModeGuard({
+    unsaved: () => unsavedCompletion ? "Your unsaved focus session"
+      : startTime !== null && !completed ? "Your unfinished timer" : null,
+    discard: () => {
+      if (abandoned.current) return
+      try { abandonRef.current() } catch {}
+      abandoned.current = true
+    },
+  })
+
   function retryCompletion() {
     if (!unsavedCompletion) return
     const { id, endTime, type } = unsavedCompletion
-    if (!tryGuestMutation(() => completeSessionLocal(id, endTime)).success) return
+    const result = tryGuestMutation(() => completeSessionLocal(id, endTime))
+    if (!result.success) return
     setUnsavedCompletion(null)
+    if (!result.value) {
+      toast.error(SESSION_GONE)
+      return
+    }
     if (type === "focus") setPending({ key: id, id })
     toast.success("Session saved")
   }
@@ -292,8 +320,10 @@ export function FocusTimer({
     const clearIfCurrent = () => setPending(p => (p?.key === key ? null : p))
 
     if (guest) {
-      if (!tryGuestMutation(() => rateSessionLocal(id, { perceivedDifficulty: ratings.difficulty, perceivedFocus: ratings.focus })).success) return
-      toast.success("Rating saved")
+      const result = tryGuestMutation(() => rateSessionLocal(id, { perceivedDifficulty: ratings.difficulty, perceivedFocus: ratings.focus }))
+      if (!result.success) return
+      if (result.value) toast.success("Rating saved")
+      else toast.error("That session no longer exists, so the rating was not saved.")
       clearIfCurrent()
       return
     }

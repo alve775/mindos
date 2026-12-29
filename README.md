@@ -16,20 +16,24 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
 
 ## Try the suggestion feature
 
-With Node.js 22.12+ installed, run the guest demo from a fresh checkout on macOS or Linux. These placeholders let the app initialize without a Supabase account.
+With Node.js 22.12+ installed, run the guest demo from a fresh checkout on macOS or Linux without any Supabase account or environment variables.
 
 ```sh
 npm ci
-AUTH_DISABLED=true NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder-anon-key npm run dev -- --hostname 127.0.0.1
+AUTH_DISABLED=true npm run dev -- --hostname 127.0.0.1
 ```
 
+Open [http://127.0.0.1:3000/?demo=1](http://127.0.0.1:3000/?demo=1) to jump straight into the 7-day sample data demo, or [http://127.0.0.1:3000/](http://127.0.0.1:3000/) to choose between sample data and starting fresh. **Use it myself** in the demo bar opens an empty app saved in your browser. The demo and your own data are stored separately.
+
+By default the look follows the time of day: light from 5 am to 5 pm, then dark. Choose **Auto**, **Light** or **Dark** in Settings.
+
 1. Open [Journal](http://127.0.0.1:3000/journal). Select **Restless** under Tags, then **Get a suggestion**. You can try this before saving.
-2. Read **Why this?** and choose **Another idea**. Close the dialog and add **Support** to see how an explicit request for professional support takes priority.
-3. On [Today](http://127.0.0.1:3000/), complete a check-in with energy 2/10. Request a suggestion to see how low energy changes the first option.
+2. Read **Why this?** and choose **Another idea**. Close the dialog and add **Want professional support** to see how an explicit request for professional support takes priority.
+3. On [Today](http://127.0.0.1:3000/), complete a check-in with energy 2/10 (or choose **Use it myself** to start fresh). Request a suggestion to see how low energy changes the first option.
 
-The [TypeScript rules](lib/wellbeing.ts) run in the browser only when requested. Journal uses the open entry’s tags and mood plus today’s check-in. Today uses the check-in and completed focus minutes. The feature stores no suggestion history, sends no text to an AI service and needs no new database tables. Signed-in journal saves still use Supabase.
+The [TypeScript rules](lib/wellbeing.ts) run in the browser only when requested. Journal uses the open entry’s tags and mood, plus today’s check-in only for new entries or entries created today. Today uses the check-in and completed focus minutes. The feature stores no suggestion history, sends no text to an AI service and needs no new database tables. Signed-in journal saves still use Supabase.
 
-Suggestions are general wellbeing prompts. MindOS does not monitor entries, diagnose conditions or assess emergencies. **Find support** opens [Find A Helpline](https://findahelpline.com/) independently of any score.
+Suggestions are general wellbeing prompts. MindOS does not monitor entries, diagnose conditions or assess emergencies. **Find support** opens an in-app panel with emergency guidance and a link to [Find A Helpline](https://findahelpline.com/) independently of any score.
 
 ## Tech Stack
 
@@ -89,7 +93,7 @@ Suggestions are general wellbeing prompts. MindOS does not monitor entries, diag
 
 ### Guest Mode
 
-Set `NEXT_PUBLIC_AUTH_DISABLED=true` (or `AUTH_DISABLED=true`) to skip login. Data is then stored in the browser's `localStorage` instead of the database. The Supabase URL and anon key env vars are still required, since pages create a Supabase client on every request.
+Set `NEXT_PUBLIC_AUTH_DISABLED=true` (or `AUTH_DISABLED=true`) to skip login. Data is then stored in the browser's `localStorage` instead of the database. No Supabase settings are needed. The first time someone uses their own data, a short notice explains that it is saved only in that browser.
 
 The server resolves both guest-mode flags and passes the decision to dashboard components, so `AUTH_DISABLED=true` alone also enables local browser saves. Changes to `NEXT_PUBLIC_AUTH_DISABLED` require a rebuild because Next.js bundles public environment values at build time.
 

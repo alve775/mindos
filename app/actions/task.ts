@@ -21,17 +21,26 @@ export async function createTask(formData: FormData) {
 
     if (!user) return { error: "Unauthorized" }
 
+    const getOptionalString = (key: string) => {
+        const value = formData.get(key)
+        if (typeof value !== "string") return undefined
+        const trimmed = value.trim()
+        return trimmed.length > 0 ? trimmed : undefined
+    }
+
+    const rawTitle = formData.get("title")
     const rawData = {
-        title: formData.get("title"),
-        category: formData.get("category"),
-        priority: formData.get("priority"),
-        due_date: formData.get("due_date"),
+        title: typeof rawTitle === "string" ? rawTitle.trim() : "",
+        category: getOptionalString("category"),
+        priority: formData.get("priority") ?? undefined,
+        due_date: getOptionalString("due_date"),
+        estimated_minutes: getOptionalString("estimated_minutes"),
         status: "todo"
     }
 
     const parsed = taskSchema.safeParse(rawData)
     if (!parsed.success) {
-        return { error: parsed.error.flatten().fieldErrors }
+        return { error: parsed.error.issues.map(i => i.message).join(", ") }
     }
   
     const { error } = await supabase.from("tasks").insert({
@@ -40,6 +49,7 @@ export async function createTask(formData: FormData) {
         category: parsed.data.category || 'general',
         priority: parsed.data.priority,
         due_date: parsed.data.due_date || null,
+        estimated_minutes: parsed.data.estimated_minutes ?? null,
         status: parsed.data.status
     })
 

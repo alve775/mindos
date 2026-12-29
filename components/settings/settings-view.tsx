@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "sonner"
-import { exportAll, getSettings, importAll, resetAll, subscribe, updateSettings } from "@/lib/dataStore"
+import { enterDemoMode, exitDemoMode, exportAll, exportUnreadable, getGuestViewMode, getModeEpoch, getSettings, importAll, resetAll, restoreDemo, subscribe, updateSettings } from "@/lib/dataStore"
+import { chooseTheme } from "@/components/shell/theme-control"
+import { getThemeChoice, subscribeTheme, type ThemeChoice } from "@/lib/theme"
 import { signOut } from "@/app/actions/auth"
 import { deleteAccount, downloadUserData, updateProfile } from "@/app/actions/settings"
 import { tryGuestMutation } from "@/lib/guest-storage-feedback"
@@ -19,6 +21,10 @@ type SettingsUser = {
 }
 
 const glassField = "h-11 px-4 text-base"
+const subscribeNever = () => () => {}
+const isClient = () => true
+const isServer = () => false
+const serverTheme = () => "auto" as const
 
 // A labelled row: label on the left on wide screens, stacked above the field on phones.
 function Row({
@@ -61,10 +67,20 @@ function Section({
 // Profile name and data management go to Supabase when signed in.
 // Pomodoro durations and week start stay as per-device preferences in localStorage.
 export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMode: boolean }) {
+  const hydrated = useSyncExternalStore(subscribeNever, isClient, isServer)
+  const viewMode = useSyncExternalStore(subscribe, getGuestViewMode, () => "personal")
   const settings = useSyncExternalStore(subscribe, getSettings, getSettings)
+  const theme = useSyncExternalStore(subscribeTheme, getThemeChoice, serverTheme)
+  const inDemo = guestMode && hydrated && viewMode === "demo"
+  const isUnreadable = guestMode && hydrated && viewMode === "unreadable"
   const [localName, setLocalName] = useState(
     guestMode ? settings.profileName || "" : user.fullName || ""
   )
+  const [trackedMode, setTrackedMode] = useState(viewMode)
+  if (guestMode && hydrated && viewMode !== trackedMode) {
+    setTrackedMode(viewMode)
+    setLocalName(settings.profileName || "")
+  }
   const [pending, startTransition] = useTransition()
   const router = useRouter()
   const [loggingOut, setLoggingOut] = useState(false)
@@ -100,7 +116,8 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
 
   function handleExport() {
     if (guestMode) {
-      downloadJson(exportAll())
+      const result = tryGuestMutation(() => (isUnreadable ? exportUnreadable() : exportAll()))
+      if (result.success) downloadJson(result.value)
       return
     }
     startTransition(async () => {
@@ -112,7 +129,13 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
 
   function handleImport(file: File) {
     const reader = new FileReader()
+    const startedIn = getModeEpoch()
     reader.onload = () => {
+      // The file belongs to the data that was open when it was chosen, never to the other one
+      if (getModeEpoch() !== startedIn) {
+        toast.error("Import cancelled because you switched between the demo and your own data. Nothing was imported.")
+        return
+      }
       try {
         const data = JSON.parse(String(reader.result))
         importAll(data)
@@ -126,6 +149,13 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
 
   function handleReset() {
     if (guestMode) {
+      if (inDemo) {
+        if (confirm("Restore the original 7-day sample data? Your personal data will not be changed.")) {
+          if (!tryGuestMutation(restoreDemo).success) return
+          toast.success("Sample data restored")
+        }
+        return
+      }
       if (confirm("Reset all MindOS data? This cannot be undone.")) {
         if (!tryGuestMutation(resetAll).success) return
         toast.success("Data reset")
@@ -149,13 +179,8 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
     logoutLock.current = true
     setLoggingOut(true)
     try {
-      if (guestMode) {
-        if (!tryGuestMutation(() => updateSettings({ profileName: "guest" })).success) return
-        router.push("/")
-      } else {
-        const result = await signOut()
-        if (result?.error) toast.error(`Could not log out: ${result.error}`)
-      }
+      const result = await signOut()
+      if (result?.error) toast.error(`Could not log out: ${result.error}`)
     } catch (error) {
       unstable_rethrow(error)
       toast.error("Could not log out. Please try again.")
@@ -175,7 +200,7 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
       <Section
         id="settings-profile"
         title="Profile"
-        description={guestMode ? "Personalize your guest profile." : "How MindOS addresses you."}
+        description={inDemo ? "Personalize this sample data demo." : guestMode ? "Personalize your guest profile." : "How MindOS addresses you."}
       >
         <Row htmlFor="settings-name" label="Display name">
           <div className="flex items-end gap-3">
@@ -199,9 +224,25 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
             </Button>
           </div>
         </Row>
-        <p className="text-sm text-muted-foreground">
-          The look follows the time of day: light in the morning and afternoon, dusk in the evening, dark at night.
-        </p>
+      </Section>
+
+      <Section
+        id="settings-appearance"
+        title="Appearance"
+        description="Auto is light from 5 am to 5 pm, then dark. Light and Dark stay the same all day."
+      >
+        <Row htmlFor="settings-theme" label="Look">
+          <Select value={theme} onValueChange={v => chooseTheme(v as ThemeChoice)}>
+            <SelectTrigger id="settings-theme" className={glassField}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="auto">Auto (time of day)</SelectItem>
+              <SelectItem value="light">Light</SelectItem>
+              <SelectItem value="dark">Dark</SelectItem>
+            </SelectContent>
+          </Select>
+        </Row>
       </Section>
 
       <Section
@@ -258,11 +299,22 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
       <Section
         id="settings-data"
         title="Data"
-        description={guestMode ? "Manage your local guest data." : "Export or delete your account data."}
+        description={
+          inDemo
+            ? "Manage only the separate sample data in this demo."
+            : guestMode
+              ? "Manage your local guest data."
+              : "Export or delete your account data."
+        }
       >
+        {isUnreadable && (
+          <p role="alert" className="mb-4 rounded-xl bg-muted px-4 py-3 text-sm text-foreground">
+            Your saved personal browser data could not be read. Nothing has been overwritten, and new changes can&apos;t be saved yet. Download a copy first, then reset below to start clean.
+          </p>
+        )}
         <div className="flex flex-wrap gap-3">
           <Button onClick={handleExport} disabled={pending} variant="outline" className="h-11">
-            Export
+            {isUnreadable ? "Download a copy" : "Export"}
           </Button>
           {guestMode && (
             <>
@@ -277,16 +329,25 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
                   if (fileInputRef.current) fileInputRef.current.value = ""
                 }}
               />
-              <Button onClick={() => fileInputRef.current?.click()} variant="outline" className="h-11">
+              {!isUnreadable && <Button onClick={() => fileInputRef.current?.click()} variant="outline" className="h-11">
                 Import
-              </Button>
+              </Button>}
+              {!inDemo && (
+                <Button type="button" onClick={enterDemoMode} variant="outline" className="h-11">
+                  Explore with sample data
+                </Button>
+              )}
             </>
           )}
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
-          {guestMode
-            ? "Export downloads everything as a JSON file. Import restores from one."
-            : "Export downloads everything as a JSON file."}
+          {isUnreadable
+            ? "This saves the stored data exactly as it is. MindOS can't import this file."
+            : inDemo
+            ? "Export, import and settings changes affect only the demo dataset, never your personal data."
+            : guestMode
+              ? "Export downloads everything as a JSON file. Import restores from one."
+              : "Export downloads everything as a JSON file."}
         </p>
       </Section>
 
@@ -299,20 +360,30 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
           disabled={pending}
           className="h-11 px-0 text-destructive decoration-destructive/40 hover:text-destructive hover:decoration-destructive"
         >
-          {guestMode ? "Reset all data" : "Delete all my data"}
+          {inDemo ? "Reset sample data" : guestMode ? "Reset all data" : "Delete all my data"}
         </Button>
         <p className="mt-1 text-sm text-muted-foreground">
-          {guestMode
-            ? "Erases every check-in, task, journal entry and focus session on this device. This cannot be undone."
-            : "Deletes your check-ins, journal, tasks and focus sessions, then signs you out. This cannot be undone."}
+          {inDemo
+            ? "Restores the original 7-day sample dataset. Your personal data is not changed."
+            : guestMode
+              ? "Erases every check-in, task, journal entry and focus session on this device. This cannot be undone."
+              : "Deletes your check-ins, journal, tasks and focus sessions, then signs you out. This cannot be undone."}
         </p>
       </section>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-4 pb-4">
-        <p className="min-w-0 break-all text-sm text-muted-foreground">Signed in as {user?.email || "guest"}</p>
-        <Button variant="outline" onClick={handleLogout} disabled={loggingOut} className="h-11">
-          {loggingOut ? "Logging out…" : "Log out"}
-        </Button>
+        <p className="min-w-0 break-all text-sm text-muted-foreground">
+          {inDemo ? "Viewing sample data" : guestMode ? "Saved in this browser" : `Signed in as ${user?.email ?? "your account"}`}
+        </p>
+        {inDemo ? (
+          <Button type="button" variant="outline" onClick={exitDemoMode} className="h-11">
+            Use it myself
+          </Button>
+        ) : !guestMode && (
+          <Button variant="outline" onClick={handleLogout} disabled={loggingOut} className="h-11">
+            {loggingOut ? "Logging out…" : "Log out"}
+          </Button>
+        )}
       </div>
     </div>
   )

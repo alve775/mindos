@@ -1,3 +1,5 @@
+import { isGuestMode } from "@/lib/auth-mode-server"
+import { redirect } from "next/navigation"
 import { Sky } from "@/components/shell/sky"
 
 import Link from "next/link"
@@ -11,6 +13,7 @@ export default async function ForgotPassword({
 }: {
   searchParams: Promise<{ message: string }>
 }) {
+  if (isGuestMode()) redirect("/")
   const { message } = await searchParams
 
   // "Check your email for the reset link" is the success message; anything else is a failure.

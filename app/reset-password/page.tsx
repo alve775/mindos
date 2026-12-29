@@ -1,3 +1,5 @@
+import { isGuestMode } from "@/lib/auth-mode-server"
+import { redirect } from "next/navigation"
 import { Sky } from "@/components/shell/sky"
 
 import { Button } from "@/components/ui/button"
@@ -10,6 +12,7 @@ export default async function ResetPassword({
 }: {
   searchParams: Promise<{ message: string }>
 }) {
+  if (isGuestMode()) redirect("/")
   const { message } = await searchParams
 
   return (

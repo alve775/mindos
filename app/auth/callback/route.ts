@@ -1,32 +1,27 @@
+import { isGuestMode } from "@/lib/auth-mode-server"
+import { safeCallbackRedirect } from "@/lib/auth-redirect"
 import { createClient } from "@/utils/supabase/server"
 import { NextResponse } from "next/server"
 
 export async function GET(request: Request) {
-  // The `/auth/callback` route is required for the server-side auth flow implemented
-  // by the SSR package. It exchanges an auth code for the user's session.
+  if (isGuestMode()) {
+    return NextResponse.redirect(new URL("/", request.url))
+  }
+
+  // The `/auth/callback` route exchanges an auth code for the user's session.
   // https://supabase.com/docs/guides/auth/server-side/nextjs
   const requestUrl = new URL(request.url)
   const code = requestUrl.searchParams.get("code")
   const origin = requestUrl.origin
-  const redirectTo = requestUrl.searchParams.get("redirect_to")?.toString()
+  const redirectTo = requestUrl.searchParams.get("redirect_to")
 
   if (code) {
     const supabase = await createClient()
-    const { data, error } = await supabase.auth.exchangeCodeForSession(code)
+    const { error } = await supabase.auth.exchangeCodeForSession(code)
     if (error) {
-       console.error("Auth Callback Error:", error)
-    } else {
-       console.log("Auth Callback Success. User:", data.user?.email)
-       const { data: { user } } = await supabase.auth.getUser()
-       console.log("Auth Callback Verified Session User:", user?.email)
+      console.error("Auth callback failed:", error.message)
     }
   }
 
-  if (redirectTo) {
-    return NextResponse.redirect(`${origin}${redirectTo}`)
-  }
-
-  // URL to redirect to after sign in process completes
-  return NextResponse.redirect(`${origin}/`)
+  return NextResponse.redirect(safeCallbackRedirect(redirectTo, origin))
 }
- 

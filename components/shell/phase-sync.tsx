@@ -1,20 +1,19 @@
 "use client"
 
 import { useEffect } from "react"
-import { getSkyPhase, isDarkPhase } from "@/lib/day-state"
+import { applyTheme, subscribeTheme } from "@/lib/theme"
 
-// Keeps the sky in step with the clock while a page stays open (e.g. 16:59 → 17:00 turns dark).
+// Keeps the sky in step with the clock and the Appearance choice while a page stays open
+// (in Auto, 16:59 → 17:00 turns dark). Also follows a choice made in another tab.
 export function PhaseSync() {
   useEffect(() => {
-    const apply = () => {
-      const phase = getSkyPhase(new Date().getHours())
-      const root = document.documentElement
-      if (root.dataset.phase !== phase) root.dataset.phase = phase
-      root.classList.toggle("dark", isDarkPhase(phase))
+    applyTheme()
+    const id = setInterval(applyTheme, 60_000)
+    const unsubscribe = subscribeTheme(applyTheme)
+    return () => {
+      clearInterval(id)
+      unsubscribe()
     }
-    apply()
-    const id = setInterval(apply, 60_000)
-    return () => clearInterval(id)
   }, [])
   return null
 }

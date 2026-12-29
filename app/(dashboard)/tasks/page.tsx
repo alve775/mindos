@@ -9,21 +9,21 @@ export const metadata = {
 }
 
 export default async function TasksPage() {
-  const authDisabled = isGuestMode()
+  if (isGuestMode()) {
+    return <TasksView initialTasks={[]} />
+  }
 
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  if (!user && !authDisabled) redirect("/login")
+  if (!user) redirect("/login")
 
-  const { data: tasks } = user
-    ? await supabase
-        .from("tasks")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("priority", { ascending: true })
-        .order("due_date", { ascending: true })
-    : { data: [] }
+  const { data: tasks } = await supabase
+    .from("tasks")
+    .select("*")
+    .eq("user_id", user.id)
+    .order("priority", { ascending: true })
+    .order("due_date", { ascending: true })
 
   return <TasksView initialTasks={tasks || []} />
 }

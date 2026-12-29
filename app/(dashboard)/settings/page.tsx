@@ -9,20 +9,23 @@ export const metadata = {
 }
 
 export default async function SettingsPage() {
-    const authDisabled = isGuestMode()
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+  if (isGuestMode()) {
+    return <SettingsView user={{ email: "guest" }} guestMode />
+  }
 
-    if (!user && !authDisabled) redirect("/login")
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
 
-    const profile = user
-      ? (await supabase.from("users").select("full_name").eq("id", user.id).maybeSingle()).data
-      : null
+  if (!user) redirect("/login")
 
-    return (
-      <SettingsView
-        user={user ? { email: user.email, fullName: profile?.full_name ?? null } : { email: "guest" }}
-        guestMode={authDisabled}
-      />
-    )
+  const profile = (
+    await supabase.from("users").select("full_name").eq("id", user.id).maybeSingle()
+  ).data
+
+  return (
+    <SettingsView
+      user={{ email: user.email, fullName: profile?.full_name ?? null }}
+      guestMode={false}
+    />
+  )
 }

@@ -1,3 +1,4 @@
+import { isGuestMode } from "@/lib/auth-mode-server"
 import { Sky } from "@/components/shell/sky"
 import Link from "next/link"
 import { headers } from "next/headers"
@@ -13,10 +14,12 @@ export default async function Signup({
 }: {
   searchParams: Promise<{ message: string }>
 }) {
+  if (isGuestMode()) redirect("/")
   const { message } = await searchParams
 
   const signUp = async (formData: FormData) => {
     "use server"
+    if (isGuestMode()) redirect("/")
 
     const origin = (await headers()).get("origin")
     const email = formData.get("email") as string

@@ -13,14 +13,14 @@ describe("getSuggestions", () => {
     })).toEqual(["rest", "simplify", "connect", "move", "pause"])
   })
 
-  it("returns only professional support for an explicit support tag", () => {
-    const suggestions = getSuggestions({ tags: ["tired", " SUPPORT "], checkin: { stress: 10 } })
+  it("returns only professional support for an explicit want professional support tag", () => {
+    const suggestions = getSuggestions({ tags: ["tired", " WANT PROFESSIONAL SUPPORT "], checkin: { stress: 10 } })
     expect(suggestions.map(item => item.id)).toEqual(["support"])
-    expect(suggestions[0].reason).toBeTruthy()
+    expect(suggestions[0].reason).toContain("Want professional support")
   })
 
-  it("does not match substrings or repeat user supplied text", () => {
-    const suggestions = getSuggestions({ tags: ["not tired", "supportive", "private detail"] })
+  it("does not trigger professional support from plain support tag or substrings", () => {
+    const suggestions = getSuggestions({ tags: ["support", "not tired", "supportive", "private detail"] })
     expect(suggestions.map(item => item.id)).toEqual(["simplify", "reflect"])
     expect(JSON.stringify(suggestions)).not.toMatch(/private detail|not tired|supportive/)
   })

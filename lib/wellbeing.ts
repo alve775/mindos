@@ -22,6 +22,9 @@ const ideas = {
   reflect: { id: "reflect", title: "Check in with yourself", detail: "Take a moment to notice what you need most right now and write it down if you like." },
 } as const
 
+export const SUPPORT_TAG = "Want professional support"
+export const QUICK_TAGS = ["Tired", "Overwhelmed", "Lonely", "Restless", SUPPORT_TAG] as const
+
 const validScale = (value: number | null | undefined): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 10
 
@@ -31,8 +34,8 @@ const validSleep = (value: number | null | undefined): value is number =>
 // Tags are matched exactly against a small set of known values. Reasons never include journal text.
 export function getSuggestions(input: WellbeingInput): Suggestion[] {
   const tags = new Set((input.tags ?? []).map(tag => tag.trim().toLowerCase()))
-  if (tags.has("support")) {
-    return [{ ...ideas.support, reason: "You tagged this entry with “Support”." }]
+  if (tags.has(SUPPORT_TAG.toLowerCase())) {
+    return [{ ...ideas.support, reason: `You tagged this entry with “${SUPPORT_TAG}”.` }]
   }
 
   const suggestions: Suggestion[] = []

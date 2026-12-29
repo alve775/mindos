@@ -1,6 +1,10 @@
 /// <reference lib="webworker" />
 
-const CACHE_NAME = "mindos-public-v2"
+// Bump this to clear every browser's old cache: activation deletes all other MindOS caches.
+const CACHE_NAME = "mindos-public-v3"
+// In development, script addresses stay the same when the code changes, so a cached copy would hide
+// every edit. A production build gives each changed file a new address, so caching is safe there.
+const IS_LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(self.location.hostname)
 const PUBLIC_ASSETS = [
   "/icon-192x192.png",
   "/icon-384x384.png",
@@ -38,7 +42,7 @@ function isPublicAsset(request) {
 
   // Only bundled assets and the explicit public list qualify; /_next/data and /_next/image do not.
   return PUBLIC_ASSETS.includes(url.pathname) || (
-    url.pathname.startsWith("/_next/static/") &&
+    !IS_LOCAL && url.pathname.startsWith("/_next/static/") &&
     /\.(?:css|js|woff2?|ttf|otf|png|svg|jpe?g|webp|avif|gif|ico)$/.test(url.pathname)
   )
 }

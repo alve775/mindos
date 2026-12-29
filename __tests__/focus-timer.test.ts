@@ -202,4 +202,36 @@ describe("Focus timer lifecycle", () => {
     expect(store.listSessions()).toHaveLength(1)
     expect(store.listSessions()[0].endTime).toBeDefined()
   })
+
+  it("cleans up a demo timer in the demo when switching, so nothing reaches personal data", () => {
+    props.minutesOverride = 1
+    store.enterDemoMode()
+    const sample = store.listSessions().length
+    render()
+    nodes(tree).find(node => node.props.onCheckedChange)!.props.onCheckedChange!(true); render()
+    expect(store.unsavedBeforeSwitch()).toBeNull()
+    click("Start")
+    expect(store.listSessions()).toHaveLength(sample + 1)
+    expect(store.unsavedBeforeSwitch()).toBe("Your unfinished timer")
+
+    store.exitDemoMode()
+    // ModeBoundary removes the page after a switch
+    host.cleanups.forEach(cleanup => cleanup?.()); host.cleanups = []
+    vi.advanceTimersByTime(120000)
+    expect(store.listSessions()).toEqual([])
+    store.enterDemoMode()
+    expect(store.listSessions()).toHaveLength(sample)
+  })
+
+  it("does not claim to save a session that no longer exists", async () => {
+    const { toast } = await import("sonner")
+    vi.mocked(toast.error).mockClear()
+    props.minutesOverride = 1
+    render(); click("Start")
+    store.deleteSessionLocal(store.listSessions()[0].id)
+    vi.advanceTimersByTime(60000); render()
+    expect(store.listSessions()).toEqual([])
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("no longer exists"))
+    expect(nodes(tree).some(node => node.type === SessionRating)).toBe(false)
+  })
 })

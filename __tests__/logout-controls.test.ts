@@ -27,7 +27,12 @@ vi.mock("next/navigation", async importOriginal => ({
 }))
 vi.mock("@/app/actions/auth", () => ({ signOut: mocks.signOut }))
 vi.mock("@/lib/dataStore", () => ({
-  subscribe: vi.fn(), getSettings: () => ({ profileName: "guest" }), updateSettings: vi.fn(),
+  subscribe: vi.fn(),
+  getSettings: () => ({ profileName: "guest" }),
+  updateSettings: vi.fn(),
+  getGuestViewMode: () => "personal",
+  enterDemoMode: vi.fn(),
+  exitDemoMode: vi.fn(),
 }))
 vi.mock("sonner", () => ({ toast: { error: mocks.error } }))
 

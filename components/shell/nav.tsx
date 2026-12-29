@@ -5,12 +5,11 @@ import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import Link from "next/link"
-import { unstable_rethrow, usePathname, useRouter } from "next/navigation"
+import { unstable_rethrow, usePathname } from "next/navigation"
 import { Activity, BookOpen, CircleCheck, LogOut, Settings2, SunMedium, Timer, UserRound } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { signOut } from "@/app/actions/auth"
-import { updateSettings } from "@/lib/dataStore"
-import { tryGuestMutation } from "@/lib/guest-storage-feedback"
+import { ThemeRailButton } from "@/components/shell/theme-control"
 
 const ITEMS = [
   { href: "/dashboard", label: "Today", icon: SunMedium },
@@ -27,7 +26,6 @@ const itemClass =
 // Desktop: a 76px icon rail. Phones: the same icons as a bottom tab bar. Every icon has a label.
 export function Nav() {
   const pathname = usePathname()
-  const router = useRouter()
   const guest = useGuestMode()
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/") || (href === "/dashboard" && pathname === "/")
 
@@ -39,13 +37,8 @@ export function Nav() {
     logoutLock.current = true
     setLoggingOut(true)
     try {
-      if (guest) {
-        if (!tryGuestMutation(() => updateSettings({ profileName: "guest" })).success) return
-        router.push("/")
-      } else {
-        const result = await signOut()
-        if (result?.error) toast.error(`Could not log out: ${result.error}`)
-      }
+      const result = await signOut()
+      if (result?.error) toast.error(`Could not log out: ${result.error}`)
     } catch (error) {
       unstable_rethrow(error)
       toast.error("Could not log out. Please try again.")
@@ -76,9 +69,14 @@ export function Nav() {
           </Link>
         )
       })}
-      <DropdownMenu>
+      <ThemeRailButton
+        className={cn(itemClass, "hidden lg:mt-auto lg:grid")}
+        labelClassName="pointer-events-none absolute left-14 whitespace-nowrap rounded-lg bg-panel-raised px-2.5 py-1 text-sm text-foreground opacity-0 shadow-[inset_0_0_0_1px_var(--edge)] transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+      />
+      {/* Guests have no account to manage, and Settings already has its own icon above */}
+      {!guest && <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" aria-label="Account menu" className={cn(itemClass, "hidden lg:mt-auto lg:grid") }>
+          <button type="button" aria-label="Account menu" className={cn(itemClass, "hidden lg:grid") }>
             <span className="grid size-9 place-items-center rounded-full bg-panel shadow-[inset_0_0_0_1px_var(--edge)]">
               <UserRound className="size-5" strokeWidth={1.7} aria-hidden="true" />
             </span>
@@ -86,7 +84,7 @@ export function Nav() {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="right" align="end" sideOffset={14} className="w-52 rounded-[14px] p-1.5">
-          <DropdownMenuLabel>{guest ? "Guest profile" : "Your account"}</DropdownMenuLabel>
+          <DropdownMenuLabel>Your account</DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild className="min-h-11 rounded-xl">
             <Link href="/settings"><Settings2 className="mr-2 size-4" aria-hidden="true" />Settings</Link>
@@ -95,7 +93,7 @@ export function Nav() {
             <LogOut className="mr-2 size-4" aria-hidden="true" />{loggingOut ? "Logging out…" : "Log out"}
           </DropdownMenuItem>
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu>}
     </nav>
   )
 }
