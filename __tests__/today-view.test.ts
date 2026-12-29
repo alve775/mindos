@@ -27,6 +27,8 @@ describe("Today composition", () => {
     const markup = renderToStaticMarkup(createElement(DashboardView, base))
     expect(markup).toContain("How is your mood right now?")
     expect(markup).not.toContain("cognitive load today")
+    expect(markup).toContain("https://findahelpline.com/")
+    expect(markup).not.toContain("Get a suggestion")
     expect(markup).toContain("25 of 120 min")
     expect(markup).toContain("calm Not logged, sleep Not logged")
     expect(markup).toContain('aria-label="Cognitive load"')
@@ -40,6 +42,8 @@ describe("Today composition", () => {
     expect(markup).toContain("25 of 120 min")
     expect(markup).toContain("All tasks")
     expect(markup).toContain("Steady")
+    expect(markup).toContain("Get a suggestion")
+    expect(markup).not.toContain("Why this?")
   })
 
   it("shows one task, two exact ten-minute links and no ring goal on a hard day", () => {
@@ -49,6 +53,7 @@ describe("Today composition", () => {
     expect([...markup.matchAll(/<li\b/g)]).toHaveLength(1)
     expect([...markup.matchAll(/href="\/focus\?autostart=1&amp;minutes=10"/g)]).toHaveLength(2)
     expect(markup).toContain("Go gently today")
+    expect(markup).toContain("Get a suggestion")
     expect(markup).not.toContain("of 120")
   })
 

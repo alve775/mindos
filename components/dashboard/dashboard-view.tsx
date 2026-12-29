@@ -8,6 +8,7 @@ import { PenLine, Play } from "lucide-react"
 import { CheckinCard, type CheckinData } from "@/components/dashboard/checkin-card"
 import { TaskList } from "@/components/dashboard/task-list"
 import { Button } from "@/components/ui/button"
+import { Suggestion, SupportLink } from "@/components/wellbeing/suggestion"
 import { useLocalDate } from "@/components/shell/use-local-date"
 import { LoadChart } from "@/components/today/load-chart"
 import { Rings } from "@/components/today/rings"
@@ -140,19 +141,24 @@ function DashboardDay({ user, serverToday, checkin, tasks, metrics, week, streak
                 </div>
               </div>
               {loadExplanation && <p className="mt-6 max-w-[460px] text-base text-muted-foreground">{loadExplanation}</p>}
-              {hard && (
-                <div className="panel mt-5 max-w-[520px] rounded-[18px] px-4 py-3.5">
-                  <b className="block font-semibold">Go gently today</b>
-                  <p className="mt-1 text-muted-foreground">Your check-in says today is heavy. Take one small step at a time.</p>
+              <div className={hard ? "panel mt-5 max-w-[520px] rounded-[18px] p-4" : "mt-5"}>
+                {hard && <b className="mb-3 block font-semibold">Go gently today</b>}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <Suggestion primary={hard} input={{
+                    checkin: { mood: todayCheckin.mood, energy: todayCheckin.energy, stress: todayCheckin.stress, sleepHours },
+                    focusMinutes: shownFocus,
+                  }} />
+                  <SupportLink />
                 </div>
-              )}
+              </div>
             </>
           ) : (
             <div className="panel mt-8 max-w-xl p-6"><CheckinCard key={today} current={null} onSaved={saveCheckin} /></div>
           )}
-          <div className="mt-7 flex flex-wrap gap-2.5">
-            <Button asChild size="lg"><Link href={focusHref}><Play aria-hidden="true" />{hard ? "Focus for 10 minutes" : "Start a focus session"}</Link></Button>
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <Button asChild size="lg" variant={hard ? "outline" : "default"}><Link href={focusHref}><Play aria-hidden="true" />{hard ? "Focus for 10 minutes" : "Start a focus session"}</Link></Button>
             <Button asChild size="lg" variant="outline"><Link href="/journal?new=1"><PenLine aria-hidden="true" />Write in journal</Link></Button>
+            {!todayCheckin && <SupportLink />}
           </div>
           {lastSnippet && <p className="mt-4 max-w-[460px] text-sm italic text-muted-foreground">&ldquo;{lastSnippet}{lastEntry && lastEntry.body.length > 80 ? "…" : ""}&rdquo;</p>}
         </div>
@@ -166,13 +172,14 @@ function DashboardDay({ user, serverToday, checkin, tasks, metrics, week, streak
       <div className="mt-10 grid grid-cols-1 gap-4 lg:grid-cols-12">
         <Widget title="Cognitive load" sub="Last 7 days" dot="--load" className="lg:col-span-8"><LoadChart week={shownWeek} /></Widget>
         <Widget title="Focus" dot="--focus" sub={hard ? "No goal today" : `${shownFocus} of ${FOCUS_GOAL_MINUTES} minutes today`}
-          className="lg:col-span-4 [background:radial-gradient(120%_120%_at_100%_0%,color-mix(in_srgb,var(--focus)_26%,transparent),transparent_60%),var(--panel)]">
+          className="lg:col-span-4">
           <div className="mt-3 flex items-center justify-between gap-4">
             <p className="text-[40px] font-medium leading-none tracking-[-0.04em]">{shownFocus}<small className="ml-1 text-base tracking-normal text-muted-foreground">min</small></p>
-            <Link href={focusHref} aria-label={hard ? "Focus for 10 minutes" : "Start a focus session"}
-              className="grid size-16 shrink-0 place-items-center rounded-full bg-focus text-[#04131a] shadow-[0_10px_30px_color-mix(in_srgb,var(--focus)_45%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]">
-              <Play className="ml-0.5 size-6 fill-current" aria-hidden="true" />
-            </Link>
+            <Button asChild size="icon" className="size-14 shrink-0 bg-focus/15 text-[var(--focus-text)] hover:bg-focus/25 [&_svg]:size-5">
+              <Link href={focusHref} aria-label={hard ? "Focus for 10 minutes" : "Start a focus session"}>
+                <Play className="ml-0.5 fill-current" aria-hidden="true" />
+              </Link>
+            </Button>
           </div>
         </Widget>
         {todayCheckin && <Widget title="Check-in" dot="--mood" className="lg:col-span-5"><CheckinCard current={todayCheckin} onSaved={saveCheckin} hideHeading

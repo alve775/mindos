@@ -7,11 +7,29 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
 
 - **Daily Check-ins**: Track mood, stress, energy, and sleep.
 - **Journal**: Write daily thoughts and reflections.
+- **Wellbeing suggestions**: Request one small action based on journal tags, mood, check-in answers or focus time. See why it appeared and ask for another idea.
 - **Tasks**: Manage your daily to-dos with priority and categories.
 - **Focus Timer**: Pomodoro-style timer to track focus sessions and distractions. After each focus session you rate how difficult it was and how focused you were (optional).
 - **Cognitive Load Score**: Automatically calculated daily metric based on your focus, difficulty, and stress levels.
 - **Insights**: Visual charts for mood, sleep, focus, and cognitive load trends.
 - **Privacy First**: Your data is yours. Export or delete it at any time.
+
+## Try the suggestion feature
+
+With Node.js 22.12+ installed, run the guest demo from a fresh checkout on macOS or Linux. These placeholders let the app initialize without a Supabase account.
+
+```sh
+npm ci
+AUTH_DISABLED=true NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder-anon-key npm run dev -- --hostname 127.0.0.1
+```
+
+1. Open [Journal](http://127.0.0.1:3000/journal). Select **Restless** under Tags, then **Get a suggestion**. You can try this before saving.
+2. Read **Why this?** and choose **Another idea**. Close the dialog and add **Support** to see how an explicit request for professional support takes priority.
+3. On [Today](http://127.0.0.1:3000/), complete a check-in with energy 2/10. Request a suggestion to see how low energy changes the first option.
+
+The [TypeScript rules](lib/wellbeing.ts) run in the browser only when requested. Journal uses the open entry’s tags and mood plus today’s check-in. Today uses the check-in and completed focus minutes. The feature stores no suggestion history, sends no text to an AI service and needs no new database tables. Signed-in journal saves still use Supabase.
+
+Suggestions are general wellbeing prompts. MindOS does not monitor entries, diagnose conditions or assess emergencies. **Find support** opens [Find A Helpline](https://findahelpline.com/) independently of any score.
 
 ## Tech Stack
 

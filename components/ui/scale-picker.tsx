@@ -6,9 +6,9 @@ import { cn } from "@/lib/utils"
 const SCALE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 const TONE = {
-  load: "bg-load text-[#170806] shadow-[0_6px_18px_color-mix(in_srgb,var(--load)_40%,transparent)]",
-  focus: "bg-focus text-[#04131a] shadow-[0_6px_18px_color-mix(in_srgb,var(--focus)_40%,transparent)]",
-  mood: "bg-mood text-[#1a1203] shadow-[0_6px_18px_color-mix(in_srgb,var(--mood)_40%,transparent)]",
+  load: "bg-load/15 text-[var(--load-text)] border-current font-semibold",
+  focus: "bg-focus/15 text-[var(--focus-text)] border-current font-semibold",
+  mood: "bg-mood/15 text-[var(--mood-text)] border-current font-semibold",
 } as const
 
 // 1-10 answer as a radio group, shared by the check-in and the session rating so both look and
@@ -65,7 +65,7 @@ export function ScalePicker({
               onClick={() => onChange(n)}
               onKeyDown={e => handleKeyDown(e, n)}
               className={cn(
-                "h-11 min-w-11 rounded-xl text-base font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
+                "h-11 min-w-11 rounded-xl border border-transparent text-base font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)]",
                 selected ? TONE[tone] : "bg-muted text-muted-foreground hover:text-foreground"
               )}
             >
