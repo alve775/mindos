@@ -25,20 +25,20 @@ export type HistoryRow = {
   notes?: string | null
 }
 
-// Hairline-separated plain-text rows, no icons or status chips.
+// Shared glass history for guest and signed-in sessions.
 export function SessionHistory({ rows }: { rows: HistoryRow[] }) {
   return (
-    <section aria-labelledby="recent-sessions-heading">
+    <section aria-labelledby="recent-sessions-heading" className="panel px-6 py-5">
       <h2 id="recent-sessions-heading" className="section-label font-sans">
         Recent sessions
       </h2>
 
       {rows.length === 0 ? (
-        <p className="mt-4 border-t pt-4 text-sm text-muted-foreground">
+        <p className="mt-4 text-sm text-muted-foreground">
           No sessions yet. Start a focus session and it will show up here.
         </p>
       ) : (
-        <ul className="mt-4 border-b">
+        <ul className="mt-4 space-y-1">
           {rows.map(row => {
             const rated = row.focus != null && row.difficulty != null
             const details = [
@@ -46,22 +46,22 @@ export function SessionHistory({ rows }: { rows: HistoryRow[] }) {
               TYPE_LABELS[row.type],
               row.distractions > 0 ? `${row.distractions} ${row.distractions === 1 ? "distraction" : "distractions"}` : null,
               rated
-                ? `focus ${row.focus}/10, difficulty ${row.difficulty}/10`
+                ? `focus ${row.focus}/10 and difficulty ${row.difficulty}/10`
                 : row.done && row.type === "focus"
                   ? "not rated"
                   : null,
             ].filter((detail): detail is string => detail !== null)
 
             return (
-              <li key={row.id} className="flex items-start justify-between gap-4 border-t py-3 text-sm">
-                <div className="min-w-0">
-                  {/* Each fact stays whole; the line only breaks between facts */}
+              <li key={row.id} className="flex flex-wrap items-start justify-between gap-3 rounded-[14px] px-3.5 py-3 text-sm hover:bg-panel">
+                <div className="min-w-0 flex-1 basis-52">
+                  {/* Each fact stays whole with its comma; the line only breaks between facts */}
                   <p>
-                    <span className="whitespace-nowrap">{row.when}</span>
-                    {details.map(detail => (
+                    <span className="whitespace-nowrap">{row.when}{details.length > 0 && ","}</span>
+                    {details.map((detail, i) => (
                       <span key={detail} className="text-muted-foreground">
-                        {"\u00A0· "}
-                        <span className="whitespace-nowrap">{detail}</span>
+                        {" "}
+                        <span className="whitespace-nowrap">{detail}{i < details.length - 1 && ","}</span>
                       </span>
                     ))}
                   </p>
@@ -69,7 +69,7 @@ export function SessionHistory({ rows }: { rows: HistoryRow[] }) {
                     <p className="mt-1 line-clamp-2 break-words text-muted-foreground">{row.notes}</p>
                   )}
                 </div>
-                <span className="shrink-0 text-muted-foreground">{row.done ? "Done" : "In progress"}</span>
+                <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{row.done ? "Done" : "In progress"}</span>
               </li>
             )
           })}

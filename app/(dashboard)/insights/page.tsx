@@ -1,17 +1,21 @@
-
+import { isGuestMode } from "@/lib/auth-mode-server"
 import { createClient } from "@/utils/supabase/server"
+import { redirect } from "next/navigation"
 import { InsightsView } from "@/components/insights/insights-view"
 import { subDays, format, parseISO } from "date-fns"
 import { getUserToday } from "@/lib/timezone-server"
 
+export const metadata = {
+  title: "Insights — MindOS",
+  description: "Visualize your mood, sleep, focus, and cognitive load trends over time.",
+}
+
 export default async function InsightsPage() {
-  const authDisabled =
-    process.env.AUTH_DISABLED === "true" ||
-    process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  const authDisabled = isGuestMode()
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   
-  if (!user && !authDisabled) return <div>Please login</div>
+  if (!user && !authDisabled) redirect("/login")
 
   // Anchor the 30-day window to the user's local "today", not the server clock
   const today = await getUserToday()

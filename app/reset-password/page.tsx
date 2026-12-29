@@ -1,3 +1,4 @@
+import { Sky } from "@/components/shell/sky"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,15 +13,17 @@ export default async function ResetPassword({
   const { message } = await searchParams
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-5 py-12">
-      <p className="text-xs font-medium uppercase tracking-[0.18em]">MindOS</p>
-      <h1 className="mt-10 text-3xl">Reset your password</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
+    <main className="relative grid min-h-dvh place-items-center px-5 py-12">
+      <Sky className="h-full" />
+      <div className="panel relative w-full max-w-sm p-6 sm:p-8">
+      <p className="text-sm font-medium">MindOS</p>
+      <h1 className="mt-6 text-[28px]">Reset your password</h1>
+      <p className="mt-2 text-pretty text-sm text-muted-foreground">
         Enter your new password below.
       </p>
 
       {message && (
-        <p role="alert" className="mt-6 text-sm text-destructive">
+        <p role="alert" className="mt-6 text-sm text-destructive dark:text-[color-mix(in_srgb,var(--destructive)_70%,white)]">
           {message}
         </p>
       )}
@@ -52,6 +55,7 @@ export default async function ResetPassword({
           Update password
         </Button>
       </form>
+      </div>
     </main>
   )
 }

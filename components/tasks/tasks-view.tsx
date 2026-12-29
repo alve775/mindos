@@ -1,5 +1,6 @@
 "use client"
 
+import { useGuestMode } from "@/components/guest-mode-provider"
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { createTask, deleteTask, updateTask, toggleTaskStatus } from "@/app/actions/task"
 import { Button } from "@/components/ui/button"
@@ -13,6 +14,7 @@ import { Calendar } from "@/components/ui/calendar"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { addTask as addTaskLocal, deleteTaskLocal, listTasks as listTasksLocal, subscribe, toggleTaskStatusLocal, updateTaskLocal } from "@/lib/dataStore"
+import { tryGuestMutation } from "@/lib/guest-storage-feedback"
 import type { Task as GuestTask } from "@/lib/dataStore"
 
 type TaskStatus = "todo" | "doing" | "done"
@@ -64,18 +66,17 @@ function visibleCategory(category?: string | null) {
 }
 
 function TaskMeta({ task, overdue }: { task: DerivedTask; overdue: boolean }) {
-  const open = task.status === "open"
   const parts: React.ReactNode[] = []
-
-  if (task.priority === "high") {
-    parts.push(
-      <span key="priority" className="whitespace-nowrap">
-        <span className={cn(open && "font-medium text-foreground")}>High</span> priority
-      </span>
-    )
-  } else {
-    parts.push(<span key="priority" className="whitespace-nowrap">{task.priority === "med" ? "Medium" : "Low"} priority</span>)
-  }
+  parts.push(
+    <span key="priority" className={cn(
+      "whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold",
+      task.priority === "high" ? "bg-load/15 text-[var(--load-text)]"
+        : task.priority === "med" ? "bg-mood/15 text-[var(--mood-text)]"
+        : "bg-muted text-muted-foreground"
+    )}>
+      {task.priority === "high" ? "High" : task.priority === "med" ? "Medium" : "Low"} priority
+    </span>
+  )
 
   if (task.dueDate) {
     const date = format(new Date(task.dueDate), "MMM d")
@@ -102,17 +103,10 @@ function TaskMeta({ task, overdue }: { task: DerivedTask; overdue: boolean }) {
   }
 
   return (
-    <p className="mt-1 text-sm text-muted-foreground">
+    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
       {parts.map((part, i) => (
         <Fragment key={i}>
-          {i > 0 && (
-            <>
-              <span aria-hidden="true" className="mx-1.5">
-                ·
-              </span>
-              <span className="sr-only">, </span>
-            </>
-          )}
+          {i > 0 && <span className="sr-only">, </span>}
           {part}
         </Fragment>
       ))}
@@ -121,7 +115,7 @@ function TaskMeta({ task, overdue }: { task: DerivedTask; overdue: boolean }) {
 }
 
 export function TasksView({ initialTasks }: TasksViewProps) {
-  const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  const guest = useGuestMode()
   const EMPTY_TASKS: GuestTask[] = []
   const localTasks = useSyncExternalStore(subscribe, listTasksLocal, () => EMPTY_TASKS)
   const today = format(new Date(), "yyyy-MM-dd")
@@ -174,25 +168,27 @@ export function TasksView({ initialTasks }: TasksViewProps) {
        e.preventDefault()
        if (guest) {
          if (editingTask) {
-           updateTaskLocal(editingTask.id, {
+           const result = tryGuestMutation(() => updateTaskLocal(editingTask.id, {
              title: formData.title,
              description: formData.description,
              priority: formData.priority === "1" ? "high" : formData.priority === "2" ? "med" : "low",
              dueDate: formData.due_date ? format(formData.due_date, "yyyy-MM-dd") : null,
              estimatedMinutes: formData.estimated_minutes ? Number(formData.estimated_minutes) : null,
-           })
+           }))
+           if (!result.success) return
            toast.success("Task updated")
            setIsDialogOpen(false)
            resetForm()
          } else {
-           addTaskLocal({
+           const result = tryGuestMutation(() => addTaskLocal({
              title: formData.title,
              description: formData.description,
              priority: formData.priority === "1" ? "high" : formData.priority === "2" ? "med" : "low",
              dueDate: formData.due_date ? format(formData.due_date, "yyyy-MM-dd") : null,
              status: "open",
              estimatedMinutes: formData.estimated_minutes ? Number(formData.estimated_minutes) : null,
-           })
+           }))
+           if (!result.success) return
            toast.success("Task created")
            setIsDialogOpen(false)
            resetForm()
@@ -234,7 +230,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
   async function handleDelete(id: string) {
       if (confirm("Delete this task?")) {
           if (guest) {
-            deleteTaskLocal(id)
+            if (!tryGuestMutation(() => deleteTaskLocal(id)).success) return
             toast.success("Task deleted")
           } else {
             const result = await deleteTask(id)
@@ -246,7 +242,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
 
   async function handleToggle(id: string, status: TaskStatus) {
        if (guest) {
-         toggleTaskStatusLocal(id)
+         tryGuestMutation(() => toggleTaskStatusLocal(id))
        } else {
          const result = await toggleTaskStatus(id, status)
          if (!result.success) toast.error(result.error)
@@ -292,11 +288,11 @@ export function TasksView({ initialTasks }: TasksViewProps) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl animate-fade-in-up">
+    <div className="animate-fade-in-up">
       {/* Header */}
       <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-3xl sm:text-4xl">Tasks</h1>
+          <h1 className="text-[34px] sm:text-[44px]">Tasks</h1>
           <p className="mt-1.5 text-muted-foreground">Manage and track your work.</p>
         </div>
         <Button
@@ -308,8 +304,8 @@ export function TasksView({ initialTasks }: TasksViewProps) {
       </header>
 
       {/* Filters and search */}
-      <div className="mt-6 flex flex-col gap-1 sm:mt-8 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-        <div role="group" aria-label="Filter tasks" className="flex flex-wrap items-center gap-x-5">
+      <div className="mt-6 flex flex-col gap-4 sm:mt-8 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div role="group" aria-label="Filter tasks" className="inline-flex w-fit max-w-full flex-wrap items-center rounded-[24px] bg-panel p-1 shadow-[inset_0_0_0_1px_var(--edge)] sm:rounded-full">
           {FILTERS.map(f => {
             const selected = filter === f.value
             const count = counts[f.value]
@@ -320,11 +316,11 @@ export function TasksView({ initialTasks }: TasksViewProps) {
                 aria-pressed={selected}
                 onClick={() => setFilter(f.value)}
                 className={cn(
-                  "flex min-h-11 items-center rounded-sm text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                  selected ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                  "flex min-h-11 items-center rounded-full px-3 text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  selected ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                <span className={cn("border-b-[1.5px] pb-0.5", selected ? "border-clay" : "border-transparent")}>
+                <span>
                   {f.label}
                   {count > 0 && <span className="ml-0.5 tabular-nums"> {count}</span>}
                 </span>
@@ -340,7 +336,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
             value={search}
             onChange={e => setSearch(e.target.value)}
             autoComplete="off"
-            className="field-line h-11 px-0"
+            className="h-11"
           />
         </div>
       </div>
@@ -349,10 +345,10 @@ export function TasksView({ initialTasks }: TasksViewProps) {
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogContent
             onCloseAutoFocus={(e) => { e.preventDefault(); openerRef.current?.focus() }}
-            className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg bg-card shadow-none sm:max-w-md"
+            className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-md"
           >
               <DialogHeader className="text-left">
-                  <DialogTitle className="font-serif text-2xl font-normal leading-tight">{editingTask ? "Edit task" : "New task"}</DialogTitle>
+                  <DialogTitle className="pr-9 text-2xl font-medium leading-tight">{editingTask ? "Edit task" : "New task"}</DialogTitle>
                   <DialogDescription className="sr-only">
                     {editingTask ? "Change the details of this task and save." : "Add the details of your task and save."}
                   </DialogDescription>
@@ -366,7 +362,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
                         onChange={e => setFormData({...formData, title: e.target.value})}
                         required
                         autoComplete="off"
-                        className="h-11 sm:h-10"
+                        className="h-11 text-base"
                       />
                   </div>
                   <div className="space-y-2">
@@ -376,14 +372,14 @@ export function TasksView({ initialTasks }: TasksViewProps) {
                         value={formData.description}
                         onChange={e => setFormData({...formData, description: e.target.value})}
                         autoComplete="off"
-                        className="h-11 sm:h-10"
+                        className="h-11 text-base"
                       />
                   </div>
                   <fieldset>
                       <legend className="mb-1 text-sm font-medium leading-none">Priority</legend>
-                      <div className="-ml-2.5 flex flex-wrap">
+                      <div className="inline-flex flex-wrap rounded-full bg-muted p-1">
                           {PRIORITY_OPTIONS.map(option => (
-                              <label key={option.value} className="flex min-h-11 cursor-pointer items-center px-2.5">
+                              <label key={option.value} className="flex cursor-pointer items-center">
                                   <input
                                     type="radio"
                                     name="task-priority"
@@ -392,7 +388,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
                                     onChange={() => setFormData({...formData, priority: option.value})}
                                     className="peer sr-only"
                                   />
-                                  <span className="rounded-sm border-b-[1.5px] border-transparent pb-0.5 text-sm text-muted-foreground ring-offset-background transition-colors hover:text-foreground peer-checked:border-clay peer-checked:text-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2">
+                                  <span className="flex min-h-11 items-center rounded-full px-4 text-sm text-muted-foreground ring-offset-background transition-colors hover:text-foreground peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2">
                                     {option.label}
                                   </span>
                               </label>
@@ -409,7 +405,8 @@ export function TasksView({ initialTasks }: TasksViewProps) {
                                     variant="outline"
                                     aria-labelledby="task-due-label task-due-value"
                                     className={cn(
-                                      "h-11 w-full justify-start px-3 text-left font-normal sm:h-10",
+                                      // Matches the glass fields around it rather than looking like a button
+                                      "h-11 w-full justify-start rounded-[14px] bg-muted px-4 text-left text-[15px] font-normal backdrop-blur-none",
                                       !formData.due_date && "text-muted-foreground"
                                     )}
                                   >
@@ -443,7 +440,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
                             type="number"
                             inputMode="numeric"
                             min="0"
-                            className="h-11 sm:h-10"
+                            className="h-11 text-base"
                             value={formData.estimated_minutes}
                             onChange={e => setFormData({...formData, estimated_minutes: e.target.value})}
                           />
@@ -456,7 +453,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
                          value={formData.category}
                          onChange={e => setFormData({...formData, category: e.target.value})}
                          autoComplete="off"
-                        className="h-11 sm:h-10"
+                        className="h-11 text-base"
                       />
                   </div>
                   <DialogFooter className="flex-col gap-2 pt-1 sm:flex-row-reverse sm:justify-start sm:space-x-0">
@@ -465,7 +462,7 @@ export function TasksView({ initialTasks }: TasksViewProps) {
                         type="button"
                         variant="link"
                         onClick={() => setIsDialogOpen(false)}
-                        className="h-11 sm:h-10"
+                        className="h-11 text-base"
                       >
                         Cancel
                       </Button>
@@ -475,15 +472,15 @@ export function TasksView({ initialTasks }: TasksViewProps) {
       </Dialog>
 
       {/* Task List */}
-      <div className="mt-2">
+      <div className="panel mt-6 px-6 py-3">
           {filteredTasks.length > 0 && (
-            <ul className="border-t">
+            <ul>
               {filteredTasks.map(task => {
                 const overdue = !!task.dueDate && task.dueDate < today && task.status === "open"
                 const done = task.status === "done"
                 const titleId = `task-title-${task.id}`
                 return (
-                  <li key={task.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border-b pb-1.5 pt-3 sm:pb-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_auto]">
+                  <li key={task.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 rounded-[14px] -mx-3.5 px-3.5 pb-1.5 pt-3 transition-colors hover:bg-panel sm:pb-3 sm:grid-cols-[1.25rem_minmax(0,1fr)_auto]">
                     <Checkbox
                       checked={done}
                       onCheckedChange={() => handleToggle(task.id, done ? "done" : "todo")}

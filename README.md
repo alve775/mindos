@@ -73,6 +73,18 @@ MindOS is a privacy-first mental health and emotion journal combined with a cogn
 
 Set `NEXT_PUBLIC_AUTH_DISABLED=true` (or `AUTH_DISABLED=true`) to skip login. Data is then stored in the browser's `localStorage` instead of the database. The Supabase URL and anon key env vars are still required, since pages create a Supabase client on every request.
 
+The server resolves both guest-mode flags and passes the decision to dashboard components, so `AUTH_DISABLED=true` alone also enables local browser saves. Changes to `NEXT_PUBLIC_AUTH_DISABLED` require a rebuild because Next.js bundles public environment values at build time.
+
+The service worker caches only bundled public assets, icons, and the manifest. Dashboard pages and server-rendered data require a network connection. On activation, the worker deletes previous MindOS caches, including private pages saved by the old worker; existing installations must load the updated worker online for that cleanup to run.
+
+Guest data is saved as one validated snapshot under `mindos:data:v1`. Existing per-table storage keys remain readable and migrate on the next successful save. Imports validate the entire backup before writing; omitted sections retain their current data. If browser storage is blocked or full, the app reports the failure and keeps form drafts available to retry. An unfinished focus-session save has a dedicated retry button.
+
+In signed-in mode, saving a check-in or session can succeed even if score recalculation fails. The app confirms the saved record and shows a persistent warning with a **Retry score** action. A failed database read leaves the previous score untouched.
+
+### Local checks and fonts
+
+Run `npm test`, `npm run lint`, `npx tsc --noEmit`, and `npm run build` before releasing changes. Inter Tight is bundled with its SIL Open Font License in `app/fonts`, so production builds do not need to fetch fonts from Google. See [font provenance](app/fonts/README.md).
+
 ## Deployment
 
 Deploy easily to Vercel:

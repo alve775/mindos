@@ -1,12 +1,16 @@
 "use client"
 
+import { useGuestMode } from "@/components/guest-mode-provider"
 import { useEffect, useRef, useState } from "react"
 import { Minus, Plus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { ScalePicker } from "@/components/ui/scale-picker"
 import { createCheckin } from "@/app/actions/checkin"
 import { upsertTodayCheckin } from "@/lib/dataStore"
+import { showMetricsWarning } from "@/lib/metrics-feedback"
 import { cn } from "@/lib/utils"
+import { getDeviceDate } from "@/components/shell/use-local-date"
 
 export type CheckinData = {
   mood?: number | null
@@ -29,7 +33,6 @@ const SLEEP_MIN = 0
 const SLEEP_MAX = 12
 const SLEEP_STEP = 0.5
 const SLEEP_DEFAULT = 7
-const SCALE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 const STEPS: Array<
   | { key: ScaleKey; question: string; label: string; low: string; high: string }
@@ -50,87 +53,6 @@ function formatHours(n: number) {
 
 function clampSleep(n: number) {
   return Math.min(SLEEP_MAX, Math.max(SLEEP_MIN, Math.round(n / SLEEP_STEP) * SLEEP_STEP))
-}
-
-// 1-10 answer as a radio group: one tab stop, arrow keys move and select (like a native radio group).
-function ScaleGroup({
-  label,
-  value,
-  low,
-  high,
-  onChange,
-}: {
-  label: string
-  value: number | null
-  low: string
-  high: string
-  onChange: (n: number) => void
-}) {
-  const buttons = useRef<Array<HTMLButtonElement | null>>([])
-  const tabStop = value ?? 1
-
-  function handleKeyDown(e: React.KeyboardEvent, n: number) {
-    let next: number
-    switch (e.key) {
-      case "ArrowRight":
-      case "ArrowDown":
-        next = n === SCALE.length ? 1 : n + 1
-        break
-      case "ArrowLeft":
-      case "ArrowUp":
-        next = n === 1 ? SCALE.length : n - 1
-        break
-      case "Home":
-        next = 1
-        break
-      case "End":
-        next = SCALE.length
-        break
-      default:
-        return
-    }
-    e.preventDefault()
-    onChange(next)
-    buttons.current[next - 1]?.focus()
-  }
-
-  return (
-    <div>
-      <div role="radiogroup" aria-label={label} className="grid grid-cols-5 gap-2 sm:grid-cols-10">
-        {SCALE.map(n => {
-          const selected = value === n
-          return (
-            <button
-              key={n}
-              ref={el => {
-                buttons.current[n - 1] = el
-              }}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              aria-label={`${n} out of 10`}
-              tabIndex={n === tabStop ? 0 : -1}
-              onClick={() => onChange(n)}
-              onKeyDown={e => handleKeyDown(e, n)}
-              className={cn(
-                "h-12 rounded-md border text-base tabular-nums transition-colors",
-                focusRing,
-                selected
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-input text-foreground hover:bg-muted"
-              )}
-            >
-              {n}
-            </button>
-          )
-        })}
-      </div>
-      <div className="mt-3 flex justify-between text-xs text-muted-foreground" aria-hidden="true">
-        <span>1 · {low}</span>
-        <span>10 · {high}</span>
-      </div>
-    </div>
-  )
 }
 
 // Sleep hours as a spinbutton (arrow keys, Page Up/Down, Home/End) with +/- buttons for touch and mouse.
@@ -224,9 +146,10 @@ function CheckinFlow({
 }: {
   initial: CheckinData | null
   focusOnMount: boolean
-  onSaved: (values: Required<CheckinData>) => void
+  onSaved: (values: Required<CheckinData>, date: string) => void
   onCancel: () => void
 }) {
+  const guest = useGuestMode()
   const [step, setStep] = useState(0)
   const [saving, setSaving] = useState(false)
   const [answers, setAnswers] = useState<Answers>({
@@ -259,15 +182,17 @@ function CheckinFlow({
     const { mood, energy, stress, sleep_hours } = answers
     if (mood === null || energy === null || stress === null) return
     setSaving(true)
+    // A slow save from yesterday must not publish optimistic answers into the new day.
+    let savedDate = getDeviceDate()
     try {
-      const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
       if (guest) {
-        upsertTodayCheckin({
+        const saved = upsertTodayCheckin({
           mood: Number(mood),
           energy: Number(energy),
           stress: Number(stress),
           sleepHours: Number(sleep_hours),
         })
+        savedDate = saved.date
       } else {
         const formData = new FormData()
         formData.append("mood", String(mood))
@@ -279,11 +204,13 @@ function CheckinFlow({
           toast.error(result.error)
           return
         }
+        if (result.warning && result.metricsDate) showMetricsWarning(result.warning, result.metricsDate)
+        if (result.metricsDate) savedDate = result.metricsDate
       }
       toast.success("Check-in saved!")
-      onSaved({ mood, energy, stress, sleep_hours })
-    } catch {
-      toast.error("Could not save your check-in. Please try again.")
+      onSaved({ mood, energy, stress, sleep_hours }, savedDate)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save your check-in. Please try again.")
     } finally {
       setSaving(false)
     }
@@ -303,8 +230,8 @@ function CheckinFlow({
           ref={headingRef}
           tabIndex={-1}
           className={cn(
-            "rounded-sm font-serif text-3xl leading-tight tracking-tight sm:text-4xl",
-            "focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-input"
+            "rounded-sm text-3xl leading-tight tracking-tight sm:text-4xl",
+            "focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--focus)]"
           )}
         >
           {current.question}
@@ -316,7 +243,7 @@ function CheckinFlow({
               onChange={n => setAnswers(a => ({ ...a, sleep_hours: n }))}
             />
           ) : (
-            <ScaleGroup
+            <ScalePicker
               label={current.label}
               low={current.low}
               high={current.high}
@@ -355,7 +282,7 @@ function CheckinFlow({
         >
           <span aria-hidden="true" className="flex gap-1">
             {STEPS.map((s, i) => (
-              <span key={s.key} className={cn("h-[3px] w-5", i <= step ? "bg-clay" : "bg-muted")} />
+              <span key={s.key} className={cn("h-[3px] w-5", i <= step ? "bg-foreground" : "bg-muted")} />
             ))}
           </span>
           <span>
@@ -368,30 +295,33 @@ function CheckinFlow({
   )
 }
 
-function summaryLine(values: CheckinData) {
-  const part = (label: string, value: number | null | undefined, suffix = "") =>
-    `${label} ${value == null ? "—" : `${formatHours(Number(value))}${suffix}`}`
-  return [
-    part("mood", values.mood),
-    part("energy", values.energy),
-    part("stress", values.stress),
-    part("sleep", values.sleep_hours, "h"),
-  ].join(" · ")
-}
-
 // Today's check-in. Not done yet: a large, gentle one-question-at-a-time flow.
-// Done: one quiet line with an "Update" link that reopens the flow prefilled.
+// Done: three data bars and an Edit action that reopens the same flow prefilled.
 export function CheckinCard({
   current,
   onSaved,
+  hideHeading = false,
+  focusSummaryOnMount = false,
+  onSummaryFocused,
 }: {
   current: CheckinData | null
-  onSaved?: (values: Required<CheckinData>) => void
+  onSaved?: (values: Required<CheckinData>, date: string) => void
+  hideHeading?: boolean
+  focusSummaryOnMount?: boolean
+  onSummaryFocused?: () => void
 }) {
   const [editing, setEditing] = useState(false)
-  const summaryRef = useRef<HTMLParagraphElement>(null)
+  const summaryRef = useRef<HTMLDivElement>(null)
   const updateRef = useRef<HTMLButtonElement>(null)
   const pendingFocus = useRef<"summary" | "update" | null>(null)
+
+  // Guest subscriptions can mount the summary before the save callback publishes its marker.
+  useEffect(() => {
+    if (focusSummaryOnMount && summaryRef.current) {
+      summaryRef.current.focus()
+      onSummaryFocused?.()
+    }
+  }, [focusSummaryOnMount, onSummaryFocused])
 
   // Put focus back somewhere sensible once the flow closes (its own controls are gone).
   useEffect(() => {
@@ -404,19 +334,19 @@ export function CheckinCard({
   const showFlow = current === null || editing
 
   return (
-    <section aria-labelledby="checkin-heading">
-      <h2 id="checkin-heading" className="section-label font-sans font-normal">
+    <section aria-labelledby={hideHeading ? undefined : "checkin-heading"} aria-label={hideHeading ? "Today's check-in" : undefined}>
+      {!hideHeading && <h2 id="checkin-heading" className="section-label">
         Check-in
-      </h2>
+      </h2>}
       {showFlow ? (
         <div className="mt-6">
           <CheckinFlow
             initial={current}
             focusOnMount={editing}
-            onSaved={values => {
+            onSaved={(values, date) => {
               pendingFocus.current = "summary"
               setEditing(false)
-              onSaved?.(values)
+              onSaved?.(values, date)
             }}
             onCancel={() => {
               pendingFocus.current = "update"
@@ -425,22 +355,37 @@ export function CheckinCard({
           />
         </div>
       ) : (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4">
-          <p
+        <div className="mt-4">
+          <div
             ref={summaryRef}
             tabIndex={-1}
-            className="rounded-sm text-[15px] tabular-nums focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-input"
+            className="space-y-3 rounded-md text-[15px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
-            Today: {summaryLine(current)}
-          </p>
+            {([
+              { label: "Mood", value: current.mood, color: "--mood" },
+              { label: "Energy", value: current.energy, color: "--calm" },
+              { label: "Stress", value: current.stress, color: "--load" },
+            ]).map(({ label, value, color }) => (
+              <div key={label}>
+                <p className="mb-1.5 flex items-center justify-between gap-3 text-[13px]">
+                  <span className="text-muted-foreground">{label}</span>
+                  <span>{value == null ? "—" : `${value} of 10`}</span>
+                </p>
+                <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                  {value != null && <div className="h-full rounded-full" style={{ width: `${Math.min(Math.max(value, 0), 10) * 10}%`, background: `var(${color})` }} />}
+                </div>
+              </div>
+            ))}
+            <p className="sr-only">Sleep: {current.sleep_hours == null ? "—" : `${formatHours(Number(current.sleep_hours))} hours`}</p>
+          </div>
           <Button
             ref={updateRef}
             type="button"
             variant="link"
-            className="h-11 px-1"
+            className="mt-1 h-11 px-1"
             onClick={() => setEditing(true)}
           >
-            Update<span className="sr-only"> today&apos;s check-in</span>
+            Edit<span className="sr-only"> today&apos;s check-in</span>
           </Button>
         </div>
       )}

@@ -20,8 +20,8 @@ export async function createCheckin(formData: FormData) {
     stress: formData.get("stress"),
     energy: formData.get("energy"),
     sleep_hours: formData.get("sleep_hours"),
-    anxiety: formData.get("anxiety"),
-    tags: formData.get("tags"),
+    anxiety: formData.get("anxiety") ?? undefined,
+    tags: formData.get("tags") ?? undefined,
   }
 
   const parsed = checkinSchema.safeParse(rawData)
@@ -53,9 +53,11 @@ export async function createCheckin(formData: FormData) {
   }
 
   // Recompute metrics
-  await recomputeDailyMetrics(user.id, date, timeZone)
+  const metrics = await recomputeDailyMetrics(user.id, date, timeZone)
 
   revalidatePath("/")
   revalidatePath("/insights")
-  return { success: true }
+  return metrics.success
+    ? { success: true }
+    : { success: true, warning: `Check-in saved. ${metrics.error} The score may be out of date.`, metricsDate: date }
 }

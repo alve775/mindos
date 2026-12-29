@@ -1,7 +1,12 @@
-
-import Link from "next/link"
+import { isGuestMode } from "@/lib/auth-mode-server"
 import { createClient } from "@/utils/supabase/server"
+import { redirect } from "next/navigation"
 import { JournalView } from "@/components/journal/journal-view"
+
+export const metadata = {
+  title: "Journal — MindOS",
+  description: "Write daily thoughts and reflections to track your mental wellbeing.",
+}
 
 export default async function JournalPage({
   searchParams,
@@ -9,19 +14,11 @@ export default async function JournalPage({
   searchParams: Promise<{ q?: string; days?: string; new?: string }>
 }) {
   const { q, new: isNew } = await searchParams
-  const authDisabled =
-    process.env.AUTH_DISABLED === "true" ||
-    process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  const authDisabled = isGuestMode()
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   
-  if (!user && !authDisabled) {
-    return (
-      <p className="text-muted-foreground">
-        Please <Link href="/login" className="text-primary underline underline-offset-4">log in</Link> to see your journal.
-      </p>
-    )
-  }
+  if (!user && !authDisabled) redirect("/login")
 
   let query = supabase
     .from("journal_entries")

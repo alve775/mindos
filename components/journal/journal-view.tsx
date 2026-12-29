@@ -1,13 +1,16 @@
 "use client"
 
+import { useGuestMode } from "@/components/guest-mode-provider"
 import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
+import { ScalePicker } from "@/components/ui/scale-picker"
 import { Label } from "@/components/ui/label"
 import { format } from "date-fns"
 import { toast } from "sonner"
 import { addJournalEntry, deleteJournalEntryLocal, listJournal, subscribe, updateJournalEntryLocal } from "@/lib/dataStore"
+import { tryGuestMutation } from "@/lib/guest-storage-feedback"
 import { createJournalEntry, deleteJournalEntry, updateJournalEntry } from "@/app/actions/journal"
 import type { JournalEntry as GuestJournal } from "@/lib/dataStore"
 import { cn } from "@/lib/utils"
@@ -41,7 +44,7 @@ function getGuestJournalSnapshot(): GuestJournal[] {
 }
 
 export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
-  const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  const guest = useGuestMode()
   const guestEntries = useSyncExternalStore(subscribe, getGuestJournalSnapshot, () => EMPTY_ENTRIES)
   const entries = guest
     ? guestEntries
@@ -89,7 +92,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
       stats.weekCount === 0
         ? "No entries this week"
         : `${stats.weekCount} ${stats.weekCount === 1 ? "entry" : "entries"} this week`
-    return stats.streak > 0 ? `${week} · ${stats.streak}-day streak` : week
+    return stats.streak > 0 ? `${week}, ${stats.streak}-day streak` : week
   }, [stats])
 
   function loadEntry(id: string) {
@@ -121,10 +124,12 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
 
     if (guest) {
       if (selectedId) {
-        updateJournalEntryLocal(selectedId, { title, body, tags: tagsArr, mood: moodVal })
+        if (!tryGuestMutation(() => updateJournalEntryLocal(selectedId, { title, body, tags: tagsArr, mood: moodVal })).success) return
         toast.success("Entry updated")
       } else {
-        const created = addJournalEntry({ title, body, tags: tagsArr, mood: moodVal })
+        const result = tryGuestMutation(() => addJournalEntry({ title, body, tags: tagsArr, mood: moodVal }))
+        if (!result.success) return
+        const created = result.value
         setSelectedId(created.id)
         toast.success("Entry saved")
       }
@@ -155,7 +160,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
     if (!confirm("Delete this entry?")) return
 
     if (guest) {
-      deleteJournalEntryLocal(selectedId)
+      if (!tryGuestMutation(() => deleteJournalEntryLocal(selectedId)).success) return
       clearEditor()
       toast.success("Entry deleted")
       return
@@ -176,15 +181,15 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
   return (
     <div className="animate-fade-in-up">
       <header>
-        <h1 className="text-3xl">Journal</h1>
+        <h1 className="text-[34px] sm:text-[44px]">Journal</h1>
         <p className="mt-2 text-muted-foreground">
           {sorted.length > 0 ? summary : "Reflect on your thoughts and feelings."}
         </p>
       </header>
 
-      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-14">
+      <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
         {/* Entries */}
-        <section aria-labelledby="journal-entries-heading">
+        <section aria-labelledby="journal-entries-heading" className="panel px-5 py-4">
           <h2 id="journal-entries-heading" className="section-label font-sans">
             Entries
           </h2>
@@ -193,18 +198,18 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
               No entries yet. A line or two is enough to begin.
             </p>
           ) : (
-            <ul className="mt-3 max-h-72 overflow-y-auto border-t lg:max-h-[70vh]">
+            <ul className="mt-3 max-h-72 overflow-y-auto lg:max-h-[70vh]">
               {sorted.map(entry => {
                 const selected = selectedId === entry.id
                 return (
-                  <li key={entry.id} className="border-b">
+                  <li key={entry.id}>
                     <button
                       type="button"
                       onClick={() => loadEntry(entry.id)}
                       aria-current={selected ? "true" : undefined}
                       className={cn(
-                        "block min-h-11 w-full border-l-2 py-4 pl-4 pr-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        selected ? "border-clay" : "border-transparent"
+                        "block min-h-11 w-full rounded-[14px] px-3 py-3 text-left transition-colors hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        selected && "bg-panel-raised"
                       )}
                     >
                       <span className={cn("block truncate text-sm text-foreground", selected && "font-medium")}>
@@ -232,7 +237,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
           ref={editorRef}
           aria-labelledby="journal-editor-heading"
           aria-busy={saving}
-          className="scroll-mt-20"
+          className="panel min-w-0 scroll-mt-20 p-6"
         >
           <h2 id="journal-editor-heading" className="section-label font-sans">
             {selectedId ? "Editing entry" : "New entry"}
@@ -246,7 +251,7 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
                 placeholder="Title (optional)"
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                className="field-line h-auto rounded-none bg-transparent px-0 py-2 font-serif text-2xl"
+                className="h-12 px-4 text-xl font-medium"
               />
             </div>
 
@@ -257,11 +262,11 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
                 placeholder="Write your thoughts..."
                 value={body}
                 onChange={e => setBody(e.target.value)}
-                className="field-line min-h-64 max-h-[32rem] resize-y rounded-none bg-transparent px-0 py-3 text-base leading-relaxed field-sizing-content"
+                className="min-h-64 max-h-[32rem] resize-y text-base leading-relaxed field-sizing-content"
               />
             </div>
 
-            <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_8rem]">
+            <div className="grid gap-6">
               <div>
                 <Label htmlFor="journal-tags" className="section-label mb-1 block font-normal">
                   Tags (comma-separated)
@@ -270,22 +275,15 @@ export function JournalView({ initialEntries, autoNew }: JournalViewProps) {
                   id="journal-tags"
                   value={tags}
                   onChange={e => setTags(e.target.value)}
-                  className="field-line h-11 rounded-none bg-transparent px-0 text-base"
+                  className="h-11 text-base"
                 />
               </div>
               <div>
-                <Label htmlFor="journal-mood" className="section-label mb-1 block font-normal">
-                  Mood (1-10)
-                </Label>
-                <Input
-                  id="journal-mood"
-                  type="number"
-                  min="1"
-                  max="10"
-                  value={mood}
-                  onChange={e => setMood(e.target.value)}
-                  className="field-line h-11 rounded-none bg-transparent px-0 text-base tabular-nums"
-                />
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <span className="section-label">Mood (optional)</span>
+                  {mood && <Button variant="ghost" size="sm" className="h-11" onClick={() => setMood("")}>Clear mood</Button>}
+                </div>
+                <ScalePicker label="Journal mood" value={mood ? Number(mood) : null} onChange={n => setMood(String(n))} low="Low" high="Great" tone="mood" />
               </div>
             </div>
 

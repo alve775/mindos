@@ -2,23 +2,23 @@
 
 import { useRef, useSyncExternalStore, useState, useTransition } from "react"
 import type { ReactNode } from "react"
-import { useRouter } from "next/navigation"
+import { unstable_rethrow, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "sonner"
 import { exportAll, getSettings, importAll, resetAll, subscribe, updateSettings } from "@/lib/dataStore"
+import { signOut } from "@/app/actions/auth"
 import { deleteAccount, downloadUserData, updateProfile } from "@/app/actions/settings"
-import { useTheme } from "next-themes"
+import { tryGuestMutation } from "@/lib/guest-storage-feedback"
 
 type SettingsUser = {
   email?: string | null
   fullName?: string | null
 }
 
-// Shared look for text/number fields and selects: an underline instead of a box.
-const lineField = "field-line h-11 rounded-none bg-transparent px-0 text-base"
+const glassField = "h-11 px-4 text-base"
 
 // A labelled row: label on the left on wide screens, stacked above the field on phones.
 function Row({
@@ -50,7 +50,7 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section aria-labelledby={id} className="mt-10 border-t pt-8">
+    <section aria-labelledby={id} className="panel mt-4 p-6">
       <h2 id={id} className="text-xl">{title}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{description}</p>
       <div className="mt-4">{children}</div>
@@ -59,7 +59,7 @@ function Section({
 }
 
 // Profile name and data management go to Supabase when signed in.
-// Theme, Pomodoro durations and week start stay as per-device preferences in localStorage.
+// Pomodoro durations and week start stay as per-device preferences in localStorage.
 export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMode: boolean }) {
   const settings = useSyncExternalStore(subscribe, getSettings, getSettings)
   const [localName, setLocalName] = useState(
@@ -67,9 +67,9 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
   )
   const [pending, startTransition] = useTransition()
   const router = useRouter()
+  const [loggingOut, setLoggingOut] = useState(false)
+  const logoutLock = useRef(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const { setTheme } = useTheme()
-  const theme = settings.theme || "light"
   const pomodoro = settings.pomodoro || { focus: 25, short: 5, long: 15 }
 
   function downloadJson(data: unknown) {
@@ -87,7 +87,7 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
 
   function handleSaveName() {
     if (guestMode) {
-      updateSettings({ profileName: localName })
+      if (!tryGuestMutation(() => updateSettings({ profileName: localName })).success) return
       toast.success("Profile name updated")
       return
     }
@@ -117,8 +117,8 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
         const data = JSON.parse(String(reader.result))
         importAll(data)
         toast.success("Data imported")
-      } catch {
-        toast.error("Invalid file")
+      } catch (error) {
+        toast.error(error instanceof SyntaxError ? "Invalid JSON file. Your existing data has not been changed." : error instanceof Error ? error.message : "Could not import this file")
       }
     }
     reader.readAsText(file)
@@ -127,7 +127,7 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
   function handleReset() {
     if (guestMode) {
       if (confirm("Reset all MindOS data? This cannot be undone.")) {
-        resetAll()
+        if (!tryGuestMutation(resetAll).success) return
         toast.success("Data reset")
       }
       return
@@ -144,10 +144,31 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
     })
   }
 
+  async function handleLogout() {
+    if (logoutLock.current) return
+    logoutLock.current = true
+    setLoggingOut(true)
+    try {
+      if (guestMode) {
+        if (!tryGuestMutation(() => updateSettings({ profileName: "guest" })).success) return
+        router.push("/")
+      } else {
+        const result = await signOut()
+        if (result?.error) toast.error(`Could not log out: ${result.error}`)
+      }
+    } catch (error) {
+      unstable_rethrow(error)
+      toast.error("Could not log out. Please try again.")
+    } finally {
+      logoutLock.current = false
+      setLoggingOut(false)
+    }
+  }
+
   return (
-    <div className="max-w-2xl animate-fade-in-up">
+    <div className="animate-fade-in-up">
       <header>
-        <h1 className="text-3xl">Settings</h1>
+        <h1 className="text-[34px] sm:text-[44px]">Settings</h1>
         <p className="mt-2 text-muted-foreground">Customize your MindOS experience.</p>
       </header>
 
@@ -166,7 +187,7 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
               onKeyDown={e => {
                 if (e.key === 'Enter') handleSaveName()
               }}
-              className={lineField}
+              className={glassField}
             />
             <Button
               variant="outline"
@@ -178,24 +199,9 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
             </Button>
           </div>
         </Row>
-        <Row htmlFor="settings-theme" label="Theme">
-          <Select
-            value={theme}
-            onValueChange={(v) => {
-              const newTheme = v as "light" | "dark"
-              updateSettings({ theme: newTheme })
-              setTheme(newTheme)
-            }}
-          >
-            <SelectTrigger id="settings-theme" className={lineField}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="light">Light</SelectItem>
-              <SelectItem value="dark">Dark</SelectItem>
-            </SelectContent>
-          </Select>
-        </Row>
+        <p className="text-sm text-muted-foreground">
+          The look follows the time of day: light in the morning and afternoon, dusk in the evening, dark at night.
+        </p>
       </Section>
 
       <Section
@@ -209,8 +215,8 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
             type="number"
             min="1"
             value={settings.pomodoro?.focus ?? 25}
-            onChange={e => updateSettings({ pomodoro: { ...pomodoro, focus: Number(e.target.value) } })}
-            className={`${lineField} w-24 tabular-nums`}
+            onChange={e => tryGuestMutation(() => updateSettings({ pomodoro: { ...pomodoro, focus: Number(e.target.value) } }))}
+            className={`${glassField} w-24 tabular-nums`}
           />
         </Row>
         <Row htmlFor="settings-short-min" label="Short break (min)">
@@ -219,8 +225,8 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
             type="number"
             min="1"
             value={settings.pomodoro?.short ?? 5}
-            onChange={e => updateSettings({ pomodoro: { ...pomodoro, short: Number(e.target.value) } })}
-            className={`${lineField} w-24 tabular-nums`}
+            onChange={e => tryGuestMutation(() => updateSettings({ pomodoro: { ...pomodoro, short: Number(e.target.value) } }))}
+            className={`${glassField} w-24 tabular-nums`}
           />
         </Row>
         <Row htmlFor="settings-long-min" label="Long break (min)">
@@ -229,16 +235,16 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
             type="number"
             min="1"
             value={settings.pomodoro?.long ?? 15}
-            onChange={e => updateSettings({ pomodoro: { ...pomodoro, long: Number(e.target.value) } })}
-            className={`${lineField} w-24 tabular-nums`}
+            onChange={e => tryGuestMutation(() => updateSettings({ pomodoro: { ...pomodoro, long: Number(e.target.value) } }))}
+            className={`${glassField} w-24 tabular-nums`}
           />
         </Row>
         <Row htmlFor="settings-week-start" label="Week starts on">
           <Select
             value={settings.weekStart || "monday"}
-            onValueChange={v => updateSettings({ weekStart: v as "sunday" | "monday" })}
+            onValueChange={v => tryGuestMutation(() => updateSettings({ weekStart: v as "sunday" | "monday" }))}
           >
-            <SelectTrigger id="settings-week-start" className={lineField}>
+            <SelectTrigger id="settings-week-start" className={glassField}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -285,7 +291,7 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
       </Section>
 
       {/* Set apart: the one irreversible action */}
-      <section aria-labelledby="settings-delete" className="mt-16 border-t pt-8">
+      <section aria-labelledby="settings-delete" className="panel mt-4 p-6">
         <h2 id="settings-delete" className="sr-only">Delete data</h2>
         <Button
           variant="link"
@@ -302,9 +308,12 @@ export function SettingsView({ user, guestMode }: { user: SettingsUser; guestMod
         </p>
       </section>
 
-      <p className="mt-10 pb-4 text-sm text-muted-foreground">
-        Signed in as {user?.email || "guest"}
-      </p>
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-4 pb-4">
+        <p className="min-w-0 break-all text-sm text-muted-foreground">Signed in as {user?.email || "guest"}</p>
+        <Button variant="outline" onClick={handleLogout} disabled={loggingOut} className="h-11">
+          {loggingOut ? "Logging out…" : "Log out"}
+        </Button>
+      </div>
     </div>
   )
 }

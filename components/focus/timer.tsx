@@ -1,5 +1,6 @@
 "use client"
 
+import { useGuestMode } from "@/components/guest-mode-provider"
 import { useState, useEffect, useRef, useSyncExternalStore, useCallback, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -7,18 +8,20 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { SessionRating } from "@/components/focus/session-rating"
+import { Dial } from "@/components/focus/dial"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { createFocusSession, rateFocusSession } from "@/app/actions/focus"
 import { deleteSessionLocal, getSettings, incrementDistractionLocal, listTasks, startSessionLocal, subscribe, completeSessionLocal, rateSessionLocal } from "@/lib/dataStore"
-import type { Task as GuestTask } from "@/lib/dataStore"
+import type { Task as GuestTask, Settings } from "@/lib/dataStore"
+import { tryGuestMutation } from "@/lib/guest-storage-feedback"
+import { showMetricsWarning } from "@/lib/metrics-feedback"
+import { sessionMinutes, type SessionType } from "@/lib/focus-duration"
 
 type FocusTask = {
   id: string
   title: string
 }
-
-type SessionType = "focus" | "short" | "long"
 
 const SESSION_TYPES: SessionType[] = ["focus", "short", "long"]
 const SESSION_LABELS: Record<SessionType, string> = {
@@ -27,39 +30,9 @@ const SESSION_LABELS: Record<SessionType, string> = {
   long: "Long break",
 }
 
-// The big light-weight readout. role="timer" is not a live region, so it isn't announced every second.
-function TimeReadout({ time, label, large = false }: { time: string; label: string; large?: boolean }) {
-  return (
-    <div
-      role="timer"
-      aria-label={`${label} time remaining`}
-      className={cn(
-        "font-extralight tabular-nums leading-none tracking-tight",
-        // A 4-digit minute count (up to 1440 is allowed in settings) needs a smaller step on phones
-        large ? (time.length > 6 ? "text-7xl sm:text-9xl" : "text-8xl sm:text-9xl") : "text-7xl sm:text-8xl"
-      )}
-    >
-      {time}
-    </div>
-  )
-}
-
-// A 2px hairline that fills with clay as the session runs. Decorative: the readout carries the information.
-function ProgressLine({ percent, className }: { percent: number; className?: string }) {
-  return (
-    <div aria-hidden="true" className={cn("h-0.5 w-full bg-muted", className)}>
-      <div className="h-full bg-clay" style={{ width: `${percent}%` }} />
-    </div>
-  )
-}
-
-// Settings inputs can hold 0, a blank or a fraction; a session must be a whole number of minutes (the server rejects anything else)
-const MAX_MINUTES = 24 * 60
-function wholeMinutes(value: number | undefined, fallback: number) {
-  if (value === undefined || !Number.isFinite(value) || value < 1) return fallback
-  return Math.min(Math.round(value), MAX_MINUTES)
-}
 const MAX_NOTES_LENGTH = 2000
+const EMPTY_TASKS: GuestTask[] = []
+const SERVER_SETTINGS: Settings = {}
 
 // The finished focus session awaiting a rating. `id` is null while a signed-in session is still
 // being saved; `key` identifies the session so a slow save can't attach to a newer one.
@@ -72,69 +45,86 @@ export function FocusTimer({
   autoStart,
   heading,
   history,
+  minutesOverride,
 }: {
   tasks: FocusTask[]
   autoStart?: boolean
   heading?: ReactNode
   history?: ReactNode
+  // A one-off length (from ?minutes=) for the first session only; switching type reads settings again
+  minutesOverride?: number | null
 }) {
-  const guest = process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
-  const settings = useSyncExternalStore(subscribe, getSettings, getSettings)
-  const EMPTY_TASKS: GuestTask[] = []
+  const guest = useGuestMode()
+  const settings = useSyncExternalStore(subscribe, getSettings, () => SERVER_SETTINGS)
   const guestTasks = useSyncExternalStore(subscribe, listTasks, () => EMPTY_TASKS)
   const taskOptions = guest ? guestTasks.map(t => ({ id: t.id, title: t.title })) : tasks
 
   const [sessionType, setSessionType] = useState<SessionType>("focus")
-  const baseMinutes = wholeMinutes(settings.pomodoro?.focus, 25)
-  const [durationMinutes, setDurationMinutes] = useState(baseMinutes)
+  const baseMinutes = sessionMinutes(settings.pomodoro, "focus", minutesOverride)
+  const [activeMinutes, setDurationMinutes] = useState(baseMinutes)
+  const [overrideAvailable, setOverrideAvailable] = useState(true)
   const [timeLeft, setTimeLeft] = useState(baseMinutes * 60)
-  const initialStart = autoStart ? new Date() : null
-  const [isRunning, setIsRunning] = useState(Boolean(autoStart))
+  const [isRunning, setIsRunning] = useState(false)
   const [taskId, setTaskId] = useState<string>("none")
-  const [startTime, setStartTime] = useState<Date | null>(initialStart)
+  const [startTime, setStartTime] = useState<Date | null>(null)
   const [distractions, setDistractions] = useState(0)
   const [notes, setNotes] = useState("")
-  const [sessionId, setSessionId] = useState<string | null>(() => {
-    if (!autoStart || !guest || !initialStart) return null
-    const created = startSessionLocal({
-      startTime: initialStart.toISOString(),
-      durationMinutes: baseMinutes,
-      type: "focus",
-      taskId: undefined,
-      notes: "",
-    })
-    return created.id
-  })
+  const [sessionId, setSessionId] = useState<string | null>(null)
   const [completed, setCompleted] = useState(false)
   const [autoBreak, setAutoBreak] = useState(false)
   const [pending, setPending] = useState<PendingRating | null>(null)
   const [savingKey, setSavingKey] = useState<string | null>(null)
+  const [unsavedCompletion, setUnsavedCompletion] = useState<{ id: string; endTime: string; type: SessionType } | null>(null)
+  const autoStartAttempted = useRef(false)
+  // Idle duration derives from the hydrated settings, while a started/paused/finished
+  // session keeps its original duration even if settings change in another tab.
+  const durationMinutes = startTime !== null
+    ? activeMinutes
+    : sessionMinutes(settings.pomodoro, sessionType, overrideAvailable ? minutesOverride : null)
+  const remainingSeconds = startTime !== null ? timeLeft : durationMinutes * 60
 
   const handleStart = useCallback(() => {
-    if (isRunning) return
-    setCompleted(false)
-    setIsRunning(true)
+    if (isRunning || unsavedCompletion) return
 
     // A started session with time left is paused: resume it rather than opening a new one.
     // (Reset and switching type clear startTime, and a finished session leaves timeLeft at 0.)
     const resuming = startTime !== null && timeLeft > 0
-    if (resuming) return
+    if (resuming) {
+      setIsRunning(true)
+      return
+    }
 
     const now = new Date()
-    setTimeLeft(durationMinutes * 60)
-    setStartTime(now)
-    setDistractions(0)
+    // Read the browser store at the start boundary: autostart's first effect can run
+    // before useSyncExternalStore has replaced the server's default snapshot.
+    const nextMinutes = sessionMinutes(getSettings().pomodoro, sessionType, overrideAvailable ? minutesOverride : null)
     if (guest) {
-      const created = startSessionLocal({
+      const result = tryGuestMutation(() => startSessionLocal({
         startTime: now.toISOString(),
-        durationMinutes,
+        durationMinutes: nextMinutes,
         type: sessionType,
         taskId: taskId === "none" ? undefined : taskId,
         notes,
-      })
-      setSessionId(created.id)
+      }))
+      if (!result.success) return
+      setSessionId(result.value.id)
     }
-  }, [isRunning, guest, startTime, timeLeft, durationMinutes, sessionType, taskId, notes])
+    setOverrideAvailable(false)
+    setDurationMinutes(nextMinutes)
+    setTimeLeft(nextMinutes * 60)
+    setStartTime(now)
+    setDistractions(0)
+    setCompleted(false)
+    setIsRunning(true)
+  }, [isRunning, guest, startTime, timeLeft, overrideAvailable, minutesOverride, sessionType, taskId, notes, unsavedCompletion])
+
+  // Starting is a side effect, not a render-time initializer. This also catches failed
+  // guest storage writes during autostart and avoids duplicate sessions in Strict Mode.
+  useEffect(() => {
+    if (!autoStart || autoStartAttempted.current) return
+    autoStartAttempted.current = true
+    handleStart()
+  }, [autoStart, handleStart])
 
   // Tick once a second while running
   useEffect(() => {
@@ -152,7 +142,10 @@ export function FocusTimer({
     setCompleted(true)
 
     if (guest) {
-      if (sessionId) completeSessionLocal(sessionId, endTime)
+      if (sessionId && !tryGuestMutation(() => completeSessionLocal(sessionId, endTime)).success) {
+        setUnsavedCompletion({ id: sessionId, endTime, type: sessionType })
+        return
+      }
       if (sessionType === "focus" && sessionId) setPending({ key: sessionId, id: sessionId })
     } else if (sessionType === "focus" && startTime) {
       // Breaks are never saved for signed-in users: they'd be counted as focus time in the score
@@ -174,6 +167,7 @@ export function FocusTimer({
             setPending(p => (p?.key === key ? null : p))
           } else {
             setPending(p => (p?.key === key ? { key, id: res.id } : p))
+            if (res.warning && res.metricsDate) showMetricsWarning(res.warning, res.metricsDate)
           }
         })
         .catch(() => {
@@ -183,8 +177,19 @@ export function FocusTimer({
     }
 
     if (autoBreak && sessionType === "focus") {
-      const nextMinutes = wholeMinutes(settings.pomodoro?.short, 5)
+      const nextMinutes = sessionMinutes(getSettings().pomodoro, "short")
       const breakStart = new Date()
+      if (guest) {
+        const result = tryGuestMutation(() => startSessionLocal({
+          startTime: breakStart.toISOString(),
+          durationMinutes: nextMinutes,
+          type: "short",
+          taskId: taskId === "none" ? undefined : taskId,
+          notes,
+        }))
+        if (!result.success) return
+        setSessionId(result.value.id)
+      }
       setSessionType("short")
       setDurationMinutes(nextMinutes)
       setTimeLeft(nextMinutes * 60)
@@ -192,16 +197,6 @@ export function FocusTimer({
       setStartTime(breakStart)
       setDistractions(0)
       setCompleted(false)
-      if (guest) {
-        const created = startSessionLocal({
-          startTime: breakStart.toISOString(),
-          durationMinutes: nextMinutes,
-          type: "short",
-          taskId: taskId === "none" ? undefined : taskId,
-          notes,
-        })
-        setSessionId(created.id)
-      }
     }
   }, [isRunning, timeLeft, guest, sessionId, startTime, durationMinutes, taskId, notes, distractions, autoBreak, sessionType, settings])
 
@@ -212,12 +207,9 @@ export function FocusTimer({
   }
 
   function setType(type: SessionType) {
-    const minutes =
-      type === "focus"
-        ? wholeMinutes(settings.pomodoro?.focus, 25)
-        : type === "short"
-          ? wholeMinutes(settings.pomodoro?.short, 5)
-          : wholeMinutes(settings.pomodoro?.long, 15)
+    if (unsavedCompletion || !discardUnfinishedGuestSession()) return
+    const minutes = sessionMinutes(getSettings().pomodoro, type)
+    setOverrideAvailable(false)
     setSessionType(type)
     setDurationMinutes(minutes)
     setTimeLeft(minutes * 60)
@@ -225,7 +217,6 @@ export function FocusTimer({
     setStartTime(null)
     setDistractions(0)
     setCompleted(false)
-    discardUnfinishedGuestSession()
   }
 
   function handlePause() {
@@ -233,26 +224,66 @@ export function FocusTimer({
   }
 
   function handleReset() {
+    if (unsavedCompletion || !discardUnfinishedGuestSession()) return
+    const minutes = sessionMinutes(getSettings().pomodoro, sessionType)
+    setOverrideAvailable(false)
+    setDurationMinutes(minutes)
     setIsRunning(false)
-    setTimeLeft(durationMinutes * 60)
+    setTimeLeft(minutes * 60)
     setStartTime(null)
     setDistractions(0)
     setCompleted(false)
-    discardUnfinishedGuestSession()
   }
 
   // Reset/switching type abandons a guest session that was started but never finished.
   // A finished one (`completed`) is real history and must survive.
   function discardUnfinishedGuestSession() {
-    if (sessionId && !completed) deleteSessionLocal(sessionId)
+    if (sessionId && !completed && !tryGuestMutation(() => deleteSessionLocal(sessionId)).success) return false
     setSessionId(null)
+    return true
+  }
+
+  // The timer's state lives only in this component, so leaving the page (navigating away, closing
+  // or reloading the tab) ends a guest session for good. Signed-in mode never stores an unfinished
+  // session, so the guest one is dropped too instead of staying "In progress" forever. A finished
+  // session, or one still waiting on a storage retry, is real history and is kept.
+  const abandonRef = useRef(() => {})
+  useEffect(() => {
+    abandonRef.current = () => {
+      if (sessionId && !completed && !unsavedCompletion) deleteSessionLocal(sessionId)
+    }
+  })
+  useEffect(() => {
+    if (!guest) return
+    const abandon = () => {
+      // Best effort: if storage is unavailable the page is going away anyway, so there is no one to tell
+      try { abandonRef.current() } catch {}
+    }
+    // A page kept in the back/forward cache can return with its timer still running, so leave it be
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) abandon()
+    }
+    window.addEventListener("pagehide", onPageHide)
+    return () => {
+      window.removeEventListener("pagehide", onPageHide)
+      abandon()
+    }
+  }, [guest])
+
+  function retryCompletion() {
+    if (!unsavedCompletion) return
+    const { id, endTime, type } = unsavedCompletion
+    if (!tryGuestMutation(() => completeSessionLocal(id, endTime)).success) return
+    setUnsavedCompletion(null)
+    if (type === "focus") setPending({ key: id, id })
+    toast.success("Session saved")
   }
 
   function handleDistraction() {
     // Only count against a session that is in progress, never a finished one
     if (!startTime || completed) return
+    if (guest && sessionId && !tryGuestMutation(() => incrementDistractionLocal(sessionId)).success) return
     setDistractions(d => d + 1)
-    if (guest && sessionId) incrementDistractionLocal(sessionId)
   }
 
   async function handleRate(ratings: { difficulty: number; focus: number }) {
@@ -261,7 +292,7 @@ export function FocusTimer({
     const clearIfCurrent = () => setPending(p => (p?.key === key ? null : p))
 
     if (guest) {
-      rateSessionLocal(id, { perceivedDifficulty: ratings.difficulty, perceivedFocus: ratings.focus })
+      if (!tryGuestMutation(() => rateSessionLocal(id, { perceivedDifficulty: ratings.difficulty, perceivedFocus: ratings.focus })).success) return
       toast.success("Rating saved")
       clearIfCurrent()
       return
@@ -276,6 +307,7 @@ export function FocusTimer({
         toast.error(res.error)
       } else {
         toast.success("Rating saved")
+        if (res.warning && res.metricsDate) showMetricsWarning(res.warning, res.metricsDate)
         clearIfCurrent()
       }
     } catch {
@@ -287,11 +319,11 @@ export function FocusTimer({
 
   // Display-only values (nothing below feeds back into the timer logic)
   const totalSeconds = durationMinutes * 60
-  const progress = Math.min(100, Math.max(0, ((totalSeconds - timeLeft) / totalSeconds) * 100))
+  const progress = Math.min(100, Math.max(0, ((totalSeconds - remainingSeconds) / totalSeconds) * 100))
   const typeLabel = SESSION_LABELS[sessionType]
   const paused = !isRunning && startTime !== null && timeLeft > 0
   const taskTitle = taskId === "none" ? undefined : taskOptions.find(t => t.id === taskId)?.title
-  const time = formatTime(timeLeft)
+  const time = formatTime(remainingSeconds)
 
   // The two views swap when the run state changes, and the rating panel disappears once it is saved
   // or skipped. Either unmounts the control that had focus, so hand focus to the primary control
@@ -310,94 +342,72 @@ export function FocusTimer({
   }, [isRunning, pending])
 
   return (
-    <div className="mx-auto w-full max-w-xl">
-      {/* The page title stays available to assistive tech but leaves the screen while running */}
+    <div className="w-full space-y-6">
+      {/* Keep the page heading available to assistive tech during a running session. */}
       <div className={isRunning ? "sr-only" : undefined}>{heading}</div>
 
-      {isRunning ? (
-        /* Running: the page empties to the time, one quiet line, the hairline and Pause */
-        <div className="animate-fade-in-up flex min-h-[60vh] flex-col items-center justify-center text-center">
-          <TimeReadout time={time} label={typeLabel} large />
-          <p className="mt-5 max-w-full truncate text-sm text-muted-foreground" title={taskTitle}>
-            {typeLabel} · {taskTitle ?? "No task"}
-          </p>
-          <ProgressLine percent={progress} className="mt-8 max-w-xs" />
-          <Button ref={primaryRef} variant="outline" size="lg" className="mt-10 min-w-32" onClick={handlePause}>
-            Pause
-          </Button>
-          <Button
-            variant="ghost"
-            className="mt-3 h-11 text-muted-foreground hover:text-foreground"
-            onClick={handleDistraction}
-          >
-            Note a distraction ({distractions})
-          </Button>
-          <span role="status" className="sr-only">
-            {distractions > 0 ? `${distractions} ${distractions === 1 ? "distraction" : "distractions"} noted` : ""}
-          </span>
-        </div>
-      ) : (
-        /* Idle, paused or finished: type, time, progress and the start control */
-        <div className="animate-fade-in-up flex flex-col items-center pt-4 text-center sm:pt-8">
-          <div role="group" aria-label="Session type" className="flex items-center justify-center gap-4 sm:gap-8">
-            {SESSION_TYPES.map(type => {
-              const selected = sessionType === type
-              return (
+      <div className={cn("grid gap-4", !isRunning && "lg:grid-cols-[minmax(0,1fr)_380px]")}>
+        <section aria-label="Focus timer" className="panel grid min-w-0 justify-items-center px-4 py-8 sm:px-6">
+          {!isRunning && (
+            <div role="group" aria-label="Session type" className="inline-flex max-w-full flex-wrap justify-center rounded-full bg-panel p-1 shadow-[inset_0_0_0_1px_var(--edge)]">
+              {SESSION_TYPES.map(type => (
                 <button
                   key={type}
                   type="button"
-                  aria-pressed={selected}
+                  aria-pressed={sessionType === type}
+                  disabled={Boolean(unsavedCompletion)}
                   onClick={() => setType(type)}
-                  className="min-h-11 rounded-sm px-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className={cn(
+                    "min-h-11 rounded-full px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)] disabled:opacity-50 sm:px-[18px]",
+                    sessionType === type ? "bg-foreground text-background" : "text-foreground/80 hover:text-foreground",
+                  )}
                 >
-                  <span
-                    className={cn(
-                      "border-b-[1.5px] pb-1",
-                      selected ? "border-clay text-foreground" : "border-transparent text-muted-foreground"
-                    )}
-                  >
-                    {SESSION_LABELS[type]}
-                  </span>
+                  {SESSION_LABELS[type]}
                 </button>
-              )
-            })}
-          </div>
+              ))}
+            </div>
+          )}
 
-          <div className="mt-10">
-            <TimeReadout time={time} label={typeLabel} />
-          </div>
-          <ProgressLine percent={progress} className="mt-8 max-w-sm" />
+          {/* Keep the dial mounted across Start/Pause/Resume; entrance runs once, not every tick. */}
+          <Dial
+            percent={progress}
+            time={time}
+            caption={isRunning ? `${typeLabel}, ${taskTitle ?? "no task"}` : `${Math.round((totalSeconds - remainingSeconds) / 60)} of ${durationMinutes} minutes`}
+            label={typeLabel}
+          />
 
-          <div className="mt-10 flex items-center justify-center gap-2">
-            <Button ref={primaryRef} size="lg" className="min-w-32" onClick={handleStart}>
-              {paused ? "Resume" : "Start"}
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <Button ref={primaryRef} size="lg" className="min-w-32" onClick={isRunning ? handlePause : handleStart} disabled={Boolean(unsavedCompletion)}>
+              {isRunning ? "Pause" : paused ? "Resume" : "Start"}
             </Button>
-            <Button
-              variant="ghost"
-              size="lg"
-              className="text-muted-foreground hover:text-foreground"
-              onClick={handleReset}
-            >
-              Reset
-            </Button>
+            {!isRunning && <Button variant="outline" size="lg" onClick={handleReset} disabled={Boolean(unsavedCompletion)}>Reset</Button>}
           </div>
-        </div>
-      )}
+          {isRunning && (
+            <Button variant="outline" size="lg" className="mt-3" onClick={handleDistraction}>
+              Note a distraction ({distractions})
+            </Button>
+          )}
+          <span role="status" className="sr-only">
+            {distractions > 0 ? `${distractions} ${distractions === 1 ? "distraction" : "distractions"} noted` : ""}
+          </span>
+          <div role="status">
+            {completed && !isRunning && (
+              <p className="mt-6 text-center text-sm text-muted-foreground">
+                {sessionType === "focus" ? "Session complete." : "Break complete."}
+              </p>
+            )}
+          </div>
+          {unsavedCompletion && !isRunning && (
+            <div role="alert" className="mt-6 max-w-sm text-center text-sm">
+              <p>Your finished session has not been saved. Keep this page open and retry after allowing browser storage or freeing space.</p>
+              <Button variant="outline" size="lg" className="mt-3" onClick={retryCompletion}>Retry saving session</Button>
+            </div>
+          )}
+        </section>
 
-      {/* Always mounted so the confirmation is announced when it appears */}
-      <div role="status">
-        {completed && !isRunning && (
-          <p className="animate-fade-in-up mt-8 text-center text-sm text-muted-foreground">
-            {sessionType === "focus" ? "Session complete." : "Break complete."}
-          </p>
-        )}
-      </div>
-
-      {!isRunning && (
-        <>
-          {/* Rate the session that just ended */}
-          {pending && (
-            <div className="mx-auto mt-10 w-full max-w-sm">
+        {!isRunning && (
+          <div className="min-w-0 space-y-4">
+            {pending && (
               <SessionRating
                 key={pending.key}
                 ready={pending.id !== null}
@@ -405,52 +415,43 @@ export function FocusTimer({
                 onSave={handleRate}
                 onSkip={() => setPending(null)}
               />
-            </div>
-          )}
-
-          {/* Task, notes and auto-break */}
-          <div className="animate-fade-in-up mx-auto mt-12 w-full max-w-sm space-y-8">
-            <div>
-              <Label htmlFor="focus-task" className="section-label block font-normal">
-                Task
-              </Label>
-              <Select value={taskId} onValueChange={setTaskId} disabled={isRunning && startTime !== null}>
-                <SelectTrigger id="focus-task" className="field-line h-11 px-0">
-                  <SelectValue placeholder="Select a task" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No specific task</SelectItem>
-                  {taskOptions.map(t => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="focus-notes" className="section-label block font-normal">
-                Working on
-              </Label>
-              <Textarea
-                id="focus-notes"
-                value={notes}
-                onChange={e => setNotes(e.target.value)}
-                maxLength={MAX_NOTES_LENGTH}
-                placeholder="What are you working on?"
-                className="field-line min-h-0 resize-none px-0"
-                rows={2}
-              />
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Checkbox id="focus-auto-break" checked={autoBreak} onCheckedChange={(v) => setAutoBreak(Boolean(v))} />
-              <Label htmlFor="focus-auto-break" className="flex-1 cursor-pointer py-3 font-normal text-muted-foreground">
-                Auto-start break after focus
-              </Label>
-            </div>
+            )}
+            <section aria-label="Session setup" className="panel space-y-6 p-6">
+              <div className="space-y-3">
+                <Label htmlFor="focus-task" className="section-label block">Task</Label>
+                <Select value={taskId} onValueChange={setTaskId}>
+                  <SelectTrigger id="focus-task" className="w-full min-w-0">
+                    <SelectValue placeholder="Select a task" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No specific task</SelectItem>
+                    {taskOptions.map(t => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-3">
+                <Label htmlFor="focus-notes" className="section-label block">Working on</Label>
+                <Textarea
+                  id="focus-notes"
+                  value={notes}
+                  onChange={e => setNotes(e.target.value)}
+                  maxLength={MAX_NOTES_LENGTH}
+                  placeholder="What are you working on?"
+                  className="min-h-24 resize-none"
+                  rows={3}
+                />
+              </div>
+              <div className="flex items-center gap-3">
+                <Checkbox id="focus-auto-break" checked={autoBreak} onCheckedChange={v => setAutoBreak(Boolean(v))} />
+                <Label htmlFor="focus-auto-break" className="min-w-0 flex-1 cursor-pointer py-3 font-normal text-muted-foreground">
+                  Auto-start break after focus
+                </Label>
+              </div>
+            </section>
           </div>
-
-          {history && <div className="animate-fade-in-up mt-16">{history}</div>}
-        </>
-      )}
+        )}
+      </div>
+      {!isRunning && history}
     </div>
   )
 }

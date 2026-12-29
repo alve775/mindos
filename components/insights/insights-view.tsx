@@ -30,24 +30,27 @@ const EMPTY_TASKS: Task[] = []
 
 // ── Chart styling (all colors come from the theme tokens, so dark mode follows) ──
 
-const MAIN = "var(--chart-1)" // clay
-const SECOND = "var(--chart-3)" // taupe
+const MOOD = "var(--mood)"
+const LOAD = "var(--load)"
+// Stress has no data colour of its own; a neutral dashed line keeps coral meaning load only
+const STRESS = "var(--text-2)"
+const SLEEP = "var(--sleep)"
+const FOCUS = "var(--focus)"
 const AXIS_TICK = { fontSize: 12, fill: "var(--muted-foreground)" }
-const X_AXIS_LINE = { stroke: "var(--border)" }
+const X_AXIS_LINE = { stroke: "var(--edge)" }
 const TOOLTIP_STYLE = {
-  background: "var(--card)",
-  border: "1px solid var(--border)",
-  borderRadius: 6,
+  background: "var(--panel-raised)",
+  border: "1px solid var(--edge)",
+  borderRadius: 14,
   boxShadow: "none",
   fontSize: 12,
   padding: "8px 10px",
 }
 const TOOLTIP_LABEL_STYLE = { color: "var(--muted-foreground)", marginBottom: 4 }
 const TOOLTIP_ITEM_STYLE = { color: "var(--foreground)", padding: 0 }
-const LINE_CURSOR = { stroke: "var(--border)" }
+const LINE_CURSOR = { stroke: "var(--edge)" }
 const BAR_CURSOR = { fill: "var(--muted)", fillOpacity: 0.6 }
-const ACTIVE_DOT = { r: 4, fill: MAIN, stroke: "var(--card)", strokeWidth: 2 }
-const ACTIVE_DOT_SECOND = { r: 4, fill: SECOND, stroke: "var(--card)", strokeWidth: 2 }
+const activeDot = (color: string) => ({ r: 4, fill: color, stroke: "var(--panel-raised)", strokeWidth: 2 })
 
 function fmtDate(value: string, pattern: string) {
   const d = parseISO(value)
@@ -103,11 +106,11 @@ const tickDate = (value: string) => fmtDate(value, "MMM d")
 
 function Figure({ label, value, unit }: { label: string; value: number; unit?: string }) {
   return (
-    <div className="px-3 py-5 first:pl-0 last:pr-0 sm:px-6 sm:first:pl-0">
+    <div className="panel px-6 py-5">
       <dt className="section-label">{label}</dt>
-      <dd className="mt-2 text-2xl font-light tabular-nums sm:text-3xl">
+      <dd className="mt-2 text-[40px] font-medium leading-none tracking-[-0.04em] tabular-nums">
         {value}
-        {unit && <span className="ml-1 text-xs font-normal text-muted-foreground">{unit}</span>}
+        {unit && <span className="ml-1 text-base font-normal tracking-normal text-muted-foreground">{unit}</span>}
       </dd>
     </div>
   )
@@ -173,7 +176,7 @@ function ChartSection({
   children: ReactElement
 }) {
   return (
-    <section aria-labelledby={`${id}-title`} className="border-t pt-10 first:border-t-0 first:pt-0">
+    <section aria-labelledby={`${id}-title`} className="panel min-w-0 px-6 py-5">
       <h2 id={`${id}-title`} className="text-xl">{title}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{description}</p>
       {empty ? (
@@ -195,7 +198,7 @@ function ChartSection({
 function PageHeader() {
   return (
     <div>
-      <h1 className="text-3xl">Insights</h1>
+      <h1 className="text-[34px] sm:text-[44px]">Insights</h1>
       <p className="mt-2 text-sm text-muted-foreground">Patterns in your mood, sleep, load and focus.</p>
     </div>
   )
@@ -247,9 +250,9 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
 
   if (!guestData || guestData.length === 0 || (!hasData && guestMode)) {
     return (
-      <div className="mx-auto max-w-3xl animate-fade-in-up">
+      <div className="animate-fade-in-up">
         <PageHeader />
-        <div className="mt-12 border-t pt-10">
+        <div className="panel mt-8 p-8">
           <h2 className="text-xl">Not enough data yet</h2>
           <p className="mt-2 max-w-md text-sm text-muted-foreground">
             Keep checking in and tracking focus sessions to unlock your personal insights.
@@ -295,19 +298,19 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
   const pairMoodDy = pairCloseEnds ? (moodNow! / 10 >= loadNow! / 100 ? -7 : 7) : 0
 
   return (
-    <div className="mx-auto max-w-3xl animate-fade-in-up">
+    <div className="animate-fade-in-up">
       <PageHeader />
 
       {/* Three quiet figures */}
       {guestMode && (
-        <dl className="mt-10 grid grid-cols-3 divide-x border-y">
+        <dl className="mt-8 grid gap-4 sm:grid-cols-3">
           <Figure label="Tasks completed" value={completedThisWeek} unit="this week" />
           <Figure label="Avg focus session" value={avgFocus} unit="min" />
           <Figure label="Sleep average" value={sleepAvg} unit="hrs" />
         </dl>
       )}
 
-      <div className="mt-12 space-y-10">
+      <div className="mt-4 space-y-4">
         <ChartSection
           id="mood-stress"
           title="Mood & stress"
@@ -324,7 +327,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
           }
         >
           <LineChart data={guestData} margin={{ top: 8, right: 52, bottom: 0, left: 0 }} accessibilityLayer={false}>
-            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <CartesianGrid vertical={false} stroke="var(--edge)" />
             <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
             <YAxis domain={[0, 10]} ticks={[0, 5, 10]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
             <Tooltip
@@ -341,10 +344,10 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
               type="monotone"
               dataKey="mood"
               name="Mood"
-              stroke={MAIN}
+              stroke={MOOD}
               strokeWidth={1.5}
-              dot={isolatedDot(guestData, "mood", MAIN)}
-              activeDot={ACTIVE_DOT}
+              dot={isolatedDot(guestData, "mood", MOOD)}
+              activeDot={activeDot(MOOD)}
               label={moodLast >= 0 ? endLabel("Mood", moodLast, 8, moodDy) : undefined}
               isAnimationActive={false}
             />
@@ -352,11 +355,11 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
               type="monotone"
               dataKey="stress"
               name="Stress"
-              stroke={SECOND}
+              stroke={STRESS}
               strokeWidth={1.5}
               strokeDasharray="5 4"
-              dot={isolatedDot(guestData, "stress", SECOND)}
-              activeDot={ACTIVE_DOT_SECOND}
+              dot={isolatedDot(guestData, "stress", STRESS)}
+              activeDot={activeDot(STRESS)}
               label={stressLast >= 0 ? endLabel("Stress", stressLast, 8, -moodDy) : undefined}
               isAnimationActive={false}
             />
@@ -379,7 +382,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
           }
         >
           <BarChart data={guestData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
-            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <CartesianGrid vertical={false} stroke="var(--edge)" />
             <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
             <YAxis domain={[0, 12]} ticks={[0, 4, 8, 12]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
             <Tooltip
@@ -392,7 +395,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
               cursor={BAR_CURSOR}
               isAnimationActive={false}
             />
-            <Bar dataKey="sleep_hours" name="Sleep" fill={MAIN} radius={[2, 2, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+            <Bar dataKey="sleep_hours" name="Sleep" fill={SLEEP} fillOpacity={0.3} stroke={SLEEP} strokeWidth={1.5} radius={[2, 2, 0, 0]} maxBarSize={32} isAnimationActive={false} />
           </BarChart>
         </ChartSection>
 
@@ -412,7 +415,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
           }
         >
           <LineChart data={guestData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
-            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <CartesianGrid vertical={false} stroke="var(--edge)" />
             <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
             <YAxis domain={[0, 100]} ticks={[0, 50, 100]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
             <Tooltip
@@ -429,10 +432,10 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
               type="monotone"
               dataKey="load_score"
               name="Load"
-              stroke={MAIN}
+              stroke={LOAD}
               strokeWidth={1.5}
-              dot={isolatedDot(guestData, "load_score", MAIN)}
-              activeDot={ACTIVE_DOT}
+              dot={isolatedDot(guestData, "load_score", LOAD)}
+              activeDot={activeDot(LOAD)}
               isAnimationActive={false}
             />
           </LineChart>
@@ -454,7 +457,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
           }
         >
           <BarChart data={guestData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer={false}>
-            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <CartesianGrid vertical={false} stroke="var(--edge)" />
             <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
             <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} allowDecimals={false} tickCount={4} />
             <Tooltip
@@ -467,7 +470,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
               cursor={BAR_CURSOR}
               isAnimationActive={false}
             />
-            <Bar dataKey="total_focus_minutes" name="Focus" fill={MAIN} radius={[2, 2, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+            <Bar dataKey="total_focus_minutes" name="Focus" fill={FOCUS} fillOpacity={0.3} stroke={FOCUS} strokeWidth={1.5} radius={[2, 2, 0, 0]} maxBarSize={32} isAnimationActive={false} />
           </BarChart>
         </ChartSection>
 
@@ -488,7 +491,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
           }
         >
           <LineChart data={guestData} margin={{ top: 8, right: 48, bottom: 0, left: 0 }} accessibilityLayer={false}>
-            <CartesianGrid vertical={false} stroke="var(--border)" yAxisId="left" />
+            <CartesianGrid vertical={false} stroke="var(--edge)" yAxisId="left" />
             <XAxis dataKey="date" tickFormatter={tickDate} tick={AXIS_TICK} tickLine={false} axisLine={X_AXIS_LINE} interval="preserveStartEnd" minTickGap={20} />
             <YAxis yAxisId="left" domain={[0, 10]} ticks={[0, 5, 10]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
             <YAxis yAxisId="right" orientation="right" domain={[0, 100]} ticks={[0, 50, 100]} tick={AXIS_TICK} tickLine={false} axisLine={false} width={RIGHT_AXIS_WIDTH} />
@@ -506,10 +509,10 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
               type="monotone"
               dataKey="mood"
               name="Mood (0-10)"
-              stroke={MAIN}
+              stroke={MOOD}
               strokeWidth={1.5}
-              dot={isolatedDot(guestData, "mood", MAIN)}
-              activeDot={ACTIVE_DOT}
+              dot={isolatedDot(guestData, "mood", MOOD)}
+              activeDot={activeDot(MOOD)}
               label={moodLast >= 0 ? endLabel("Mood", moodLast, 8 + RIGHT_AXIS_WIDTH, pairMoodDy) : undefined}
               isAnimationActive={false}
             />
@@ -518,11 +521,11 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
               type="monotone"
               dataKey="load_score"
               name="Load (0-100)"
-              stroke={SECOND}
+              stroke={LOAD}
               strokeWidth={1.5}
               strokeDasharray="5 4"
-              dot={isolatedDot(guestData, "load_score", SECOND)}
-              activeDot={ACTIVE_DOT_SECOND}
+              dot={isolatedDot(guestData, "load_score", LOAD)}
+              activeDot={activeDot(LOAD)}
               label={loadLast >= 0 ? endLabel("Load", loadLast, 8 + RIGHT_AXIS_WIDTH, -pairMoodDy) : undefined}
               isAnimationActive={false}
             />
@@ -530,7 +533,7 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
         </ChartSection>
 
         {/* Load by day: shading deepens with load, and the number is always shown */}
-        <section aria-labelledby="heatmap-title" className="border-t pt-10">
+        <section aria-labelledby="heatmap-title" className="panel px-6 py-5">
           <h2 id="heatmap-title" className="text-xl">Load by day</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Shading deepens as the day gets heavier. The number is that day&apos;s load, from 0 to 100.
@@ -539,15 +542,15 @@ export function InsightsView({ data, guestMode }: InsightsViewProps) {
             {guestData.map(day => {
               const load = day.load_score || 0
               let shade = "bg-transparent"
-              if (load > 0) shade = "bg-clay/10"
-              if (load > 40) shade = "bg-clay/25"
-              if (load > 70) shade = "bg-clay/45"
+              if (load > 0) shade = "bg-load/10"
+              if (load > 40) shade = "bg-load/25"
+              if (load > 70) shade = "bg-load/45"
 
               return (
                 <li
                   key={day.date}
                   title={`${day.date}: ${Math.round(load)}%`}
-                  className={`flex h-14 flex-col items-center justify-center rounded-md border ${shade}`}
+                  className={`flex h-14 flex-col items-center justify-center rounded-[14px] border ${shade}`}
                 >
                   <span className="sr-only">{`${fmtDate(day.date, "MMM d")}, load `}</span>
                   <span aria-hidden="true" className="text-[11px] leading-4 text-muted-foreground">

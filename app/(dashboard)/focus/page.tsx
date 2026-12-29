@@ -1,24 +1,29 @@
-
+import { isGuestMode } from "@/lib/auth-mode-server"
 import { createClient } from "@/utils/supabase/server"
 import { format } from "date-fns"
+import { redirect } from "next/navigation"
 import { FocusTimer } from "@/components/focus/timer"
 import { FocusHistory, SessionHistory, type HistoryRow } from "@/components/focus/focus-history"
+import { parseMinutesOverride } from "@/lib/day-state"
+
+export const metadata = {
+  title: "Focus — MindOS",
+  description: "Start a Pomodoro focus session, track distractions, and rate your concentration.",
+}
 
 export default async function FocusPage({
   searchParams,
 }: {
-  searchParams: Promise<{ autostart?: string }>
+  searchParams: Promise<{ autostart?: string | string[]; minutes?: string | string[] }>
 }) {
-  const { autostart } = await searchParams
-  const authDisabled =
-    process.env.AUTH_DISABLED === "true" ||
-    process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  const { autostart, minutes } = await searchParams
+  const authDisabled = isGuestMode()
   const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()
 
-  if (!user && !authDisabled) return <div>Please login</div>
+  if (!user && !authDisabled) redirect("/login")
 
   const { data: tasks } = user
     ? await supabase
@@ -54,7 +59,8 @@ export default async function FocusPage({
     <FocusTimer
       tasks={tasks || []}
       autoStart={autostart === "1"}
-      heading={<h1 className="text-3xl">Focus</h1>}
+      minutesOverride={parseMinutesOverride(typeof minutes === "string" ? minutes : undefined)}
+      heading={<h1 className="text-[34px] sm:text-[44px]">Focus</h1>}
       history={authDisabled ? <FocusHistory /> : <SessionHistory rows={rows} />}
     />
   )

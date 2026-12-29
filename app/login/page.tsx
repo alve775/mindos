@@ -1,3 +1,5 @@
+import { isGuestMode } from "@/lib/auth-mode-server"
+import { Sky } from "@/components/shell/sky"
 import Link from "next/link"
 import { createClient } from "@/utils/supabase/server"
 import { redirect } from "next/navigation"
@@ -11,9 +13,7 @@ export default async function Login({
 }: {
   searchParams: Promise<{ message: string }>
 }) {
-  const authDisabled =
-    process.env.AUTH_DISABLED === "true" ||
-    process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  const authDisabled = isGuestMode()
   if (authDisabled) {
     redirect("/")
   }
@@ -53,10 +53,12 @@ export default async function Login({
   const isNotice = !!message && /^check /i.test(message)
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-5 py-12">
-      <p className="text-xs font-medium uppercase tracking-[0.18em]">MindOS</p>
-      <h1 className="mt-10 text-3xl">Log in</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
+    <main className="relative grid min-h-dvh place-items-center px-5 py-12">
+      <Sky className="h-full" />
+      <div className="panel relative w-full max-w-sm p-6 sm:p-8">
+      <p className="text-sm font-medium">MindOS</p>
+      <h1 className="mt-6 text-[28px]">Log in</h1>
+      <p className="mt-2 text-pretty text-sm text-muted-foreground">
         Enter your email and password to continue.
       </p>
 
@@ -66,7 +68,7 @@ export default async function Login({
             {message}
           </p>
         ) : (
-          <p role="alert" className="mt-6 text-sm text-destructive">
+          <p role="alert" className="mt-6 text-sm text-destructive dark:text-[color-mix(in_srgb,var(--destructive)_70%,white)]">
             {message}
           </p>
         ))}
@@ -81,7 +83,7 @@ export default async function Login({
             autoComplete="email"
             placeholder="you@example.com"
             required
-            className="h-11"
+            className="h-11 placeholder:text-foreground/80"
           />
         </div>
         <div className="grid gap-2">
@@ -96,7 +98,7 @@ export default async function Login({
           />
           <Link
             href="/forgot-password"
-            className="-my-1 -mr-1 ml-auto inline-block rounded-sm px-1 py-1 text-sm text-primary underline underline-offset-4 decoration-primary/40 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="-my-1 -mr-1 ml-auto inline-block rounded-sm px-1 py-1 text-sm text-foreground underline underline-offset-4 decoration-[var(--text-3)] hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Forgot your password?
           </Link>
@@ -110,11 +112,12 @@ export default async function Login({
         Don&apos;t have an account?{" "}
         <Link
           href="/signup"
-          className="rounded-sm text-primary underline underline-offset-4 decoration-primary/40 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-sm text-foreground underline underline-offset-4 decoration-[var(--text-3)] hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Sign up
         </Link>
       </p>
+      </div>
     </main>
   )
 }

@@ -1,4 +1,4 @@
-
+import { isGuestMode } from "@/lib/auth-mode-server"
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
@@ -26,9 +26,7 @@ function getSupabaseEnv() {
 }
 
 export async function updateSession(request: NextRequest) {
-  const authDisabled =
-    process.env.AUTH_DISABLED === "true" ||
-    process.env.NEXT_PUBLIC_AUTH_DISABLED === "true"
+  const authDisabled = isGuestMode()
   if (authDisabled) {
     return NextResponse.next({ request })
   }

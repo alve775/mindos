@@ -1,3 +1,4 @@
+import { Sky } from "@/components/shell/sky"
 import Link from "next/link"
 import { headers } from "next/headers"
 import { createClient } from "@/utils/supabase/server"
@@ -39,15 +40,17 @@ export default async function Signup({
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-5 py-12">
-      <p className="text-xs font-medium uppercase tracking-[0.18em]">MindOS</p>
-      <h1 className="mt-10 text-3xl">Create an account</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
+    <main className="relative grid min-h-dvh place-items-center px-5 py-12">
+      <Sky className="h-full" />
+      <div className="panel relative w-full max-w-sm p-6 sm:p-8">
+      <p className="text-sm font-medium">MindOS</p>
+      <h1 className="mt-6 text-[28px]">Create an account</h1>
+      <p className="mt-2 text-pretty text-sm text-muted-foreground">
         Enter your email and choose a password to get started.
       </p>
 
       {message && (
-        <p role="alert" className="mt-6 text-sm text-destructive">
+        <p role="alert" className="mt-6 text-sm text-destructive dark:text-[color-mix(in_srgb,var(--destructive)_70%,white)]">
           {message}
         </p>
       )}
@@ -62,7 +65,7 @@ export default async function Signup({
             autoComplete="email"
             placeholder="you@example.com"
             required
-            className="h-11"
+            className="h-11 placeholder:text-foreground/80"
           />
         </div>
         <div className="grid gap-2">
@@ -85,11 +88,12 @@ export default async function Signup({
         Already have an account?{" "}
         <Link
           href="/login"
-          className="rounded-sm text-primary underline underline-offset-4 decoration-primary/40 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-sm text-foreground underline underline-offset-4 decoration-[var(--text-3)] hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Sign in
         </Link>
       </p>
+      </div>
     </main>
   )
 }

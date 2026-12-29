@@ -51,10 +51,13 @@ export async function createFocusSession(data: FocusSessionPayload) {
     if (error) return { error: error.message }
 
     const timeZone = await getUserTimeZone()
-    await recomputeDailyMetrics(user.id, localDateString(timeZone, new Date(parsed.data.start_time)), timeZone)
+    const date = localDateString(timeZone, new Date(parsed.data.start_time))
+    const metrics = await recomputeDailyMetrics(user.id, date, timeZone)
 
     revalidateFocusPaths()
-    return { success: true, id: row.id as string }
+    return metrics.success
+        ? { success: true, id: row.id as string }
+        : { success: true, id: row.id as string, warning: `Session saved. ${metrics.error} The score may be out of date.`, metricsDate: date }
 }
 
 // Adds the user's difficulty/focus ratings to a saved session and refreshes that day's score
@@ -80,8 +83,11 @@ export async function rateFocusSession(id: string, ratings: SessionRating) {
     if (!session) return { error: "Session not found" }
 
     const timeZone = await getUserTimeZone()
-    await recomputeDailyMetrics(user.id, localDateString(timeZone, new Date(session.start_time)), timeZone)
+    const date = localDateString(timeZone, new Date(session.start_time))
+    const metrics = await recomputeDailyMetrics(user.id, date, timeZone)
 
     revalidateFocusPaths()
-    return { success: true }
+    return metrics.success
+        ? { success: true }
+        : { success: true, warning: `Rating saved. ${metrics.error} The score may be out of date.`, metricsDate: date }
 }

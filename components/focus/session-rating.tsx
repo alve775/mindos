@@ -1,68 +1,15 @@
 "use client"
 
-import { useId, useState, type KeyboardEvent } from "react"
+import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
+import { ScalePicker } from "@/components/ui/scale-picker"
 
-const SCALE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-
-function ScaleRow({
-  label,
-  low,
-  high,
-  value,
-  onChange,
-}: {
-  label: string
-  low: string
-  high: string
-  value: number | null
-  onChange: (n: number) => void
-}) {
-  // A radiogroup is one tab stop: Tab lands on the selected value (or 1), arrow keys move and select.
-  function handleKeyDown(e: KeyboardEvent<HTMLButtonElement>, n: number) {
-    const last = SCALE[SCALE.length - 1]
-    const next =
-      e.key === "ArrowRight" || e.key === "ArrowUp" ? (n === last ? 1 : n + 1)
-      : e.key === "ArrowLeft" || e.key === "ArrowDown" ? (n === 1 ? last : n - 1)
-      : e.key === "Home" ? 1
-      : e.key === "End" ? last
-      : null
-    if (next === null) return
-    e.preventDefault()
-    onChange(next)
-    e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("button")[next - 1]?.focus()
-  }
-
+// A rating question with its 1-10 picker; the question stays visible above the scale.
+function ScaleRow(props: { label: string; low: string; high: string; value: number | null; onChange: (n: number) => void; tone: "load" | "focus" }) {
   return (
-    <div className="space-y-2">
-      <p className="text-sm">{label}</p>
-      <div role="radiogroup" aria-label={label} className="grid grid-cols-10 gap-1">
-        {SCALE.map(n => (
-          <button
-            key={n}
-            type="button"
-            role="radio"
-            aria-checked={value === n}
-            aria-label={`${n} out of 10`}
-            tabIndex={value === n || (value === null && n === 1) ? 0 : -1}
-            onClick={() => onChange(n)}
-            onKeyDown={e => handleKeyDown(e, n)}
-            className={cn(
-              "h-11 rounded-md text-sm tabular-nums ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-              value === n
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-foreground hover:bg-border"
-            )}
-          >
-            {n}
-          </button>
-        ))}
-      </div>
-      <div className="flex justify-between text-xs text-muted-foreground">
-        <span>{low}</span>
-        <span>{high}</span>
-      </div>
+    <div className="space-y-3 [&_[role=radiogroup]]:grid-cols-5">
+      <p className="text-sm">{props.label}</p>
+      <ScalePicker {...props} />
     </div>
   )
 }
@@ -87,7 +34,7 @@ export function SessionRating({
   const headingId = useId()
 
   return (
-    <section aria-labelledby={headingId} className="animate-fade-in-up space-y-6 border-t pt-8">
+    <section aria-labelledby={headingId} className="panel space-y-6 p-6">
       <div>
         <h2 id={headingId} className="text-xl">
           How did that session go?
@@ -97,8 +44,8 @@ export function SessionRating({
         </p>
       </div>
 
-      <ScaleRow label="How difficult was the work?" low="Easy" high="Very hard" value={difficulty} onChange={setDifficulty} />
-      <ScaleRow label="How focused were you?" low="Scattered" high="Deep focus" value={focus} onChange={setFocus} />
+      <ScaleRow tone="load" label="How difficult was the work?" low="Easy" high="Very hard" value={difficulty} onChange={setDifficulty} />
+      <ScaleRow tone="focus" label="How focused were you?" low="Scattered" high="Deep focus" value={focus} onChange={setFocus} />
 
       <div className="flex items-center gap-4">
         <Button

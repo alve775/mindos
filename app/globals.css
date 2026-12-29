@@ -4,11 +4,28 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Desktop starts at 960px (spec), so every lg: in the app means >= 60rem */
+@theme {
+  --breakpoint-lg: 60rem;
+}
+
+/* Registered so the sky colours can cross-fade (0.8 s) when the phase or day mode changes */
+@property --sky-1 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --sky-2 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --sky-3 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --sun { syntax: "<color>"; inherits: true; initial-value: transparent; }
+html { transition: --sky-1 0.8s, --sky-2 0.8s, --sky-3 0.8s, --sun 0.8s; }
+
+/* Toasts sit above the phone tab bar, which shows below 960px (Sonner's own mobile rule stops at 600px) */
+@media (max-width: 959.98px) {
+  [data-sonner-toaster][data-y-position="bottom"] { --offset-bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+    --mobile-offset-bottom: calc(84px + env(safe-area-inset-bottom)) !important; }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-newsreader), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-inter-tight), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -23,7 +40,16 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
-  --color-clay: var(--clay);
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-panel-raised: var(--panel-raised);
+  --color-edge: var(--edge);
+  --color-load: var(--load);
+  --color-focus: var(--focus);
+  --color-calm: var(--calm);
+  --color-sleep: var(--sleep);
+  --color-mood: var(--mood);
+
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -50,132 +76,145 @@
   --radius-4xl: calc(var(--radius) + 10px);
 }
 
-/* "Warm paper": off-white page, soft charcoal text, one muted clay accent.
-   Every text/background pair below is checked for WCAG AA (see docs/superpowers/specs). */
+/* Dusk. Light tokens are used in the morning and afternoon, dark in the evening and at night
+   (html[data-phase] + .dark are set by lib/phase-script.ts). Contrast targets: text 4.5:1, data marks 3:1. */
 :root {
-  --radius: 0.375rem;
-  --background: oklch(0.965 0.010 82);
-  --foreground: oklch(0.272 0.013 72);
-  --card: oklch(0.983 0.006 85);
-  --card-foreground: var(--foreground);
-  --popover: oklch(0.983 0.006 85);
-  --popover-foreground: var(--foreground);
-  /* primary = links, buttons and any accent-colored TEXT */
-  --primary: oklch(0.536 0.101 49);
-  --primary-foreground: oklch(0.983 0.006 85);
-  --secondary: oklch(0.936 0.016 83);
-  --secondary-foreground: var(--foreground);
-  --muted: oklch(0.936 0.016 83);
-  --muted-foreground: oklch(0.518 0.018 74);
-  --accent: oklch(0.936 0.016 83);
-  --accent-foreground: var(--foreground);
-  --destructive: oklch(0.510 0.133 33);
-  --destructive-foreground: oklch(0.983 0.006 85);
-  /* hairline for dividers/cards; --input is darker so form controls stay visible (3:1) */
-  --border: oklch(0.906 0.018 81);
-  --input: oklch(0.624 0.023 79);
-  --ring: oklch(0.536 0.101 49);
-  /* clay = lines, dots and progress only (non-text) */
-  --clay: oklch(0.596 0.112 49);
-  --chart-1: oklch(0.596 0.112 49);
-  --chart-2: oklch(0.62 0.04 155);
-  --chart-3: oklch(0.6 0.04 75);
-  --chart-4: oklch(0.6 0.05 245);
-  --chart-5: oklch(0.65 0.05 90);
-  --sidebar: var(--background);
-  --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--muted);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--ring);
+  color-scheme: light;
+  --radius: 0.875rem;
+  --page: #F4F6FA;
+  --panel: rgba(255, 255, 255, 0.72);
+  --panel-raised: #FFFFFF;
+  --edge: rgba(20, 22, 28, 0.08);
+  --text: #14161C;
+  --text-2: #4A4F5C;
+  --text-3: #59606E;
+  --load: #D9473A; --focus: #0A8FC4; --calm: #3A8F2E; --sleep: #5B50D6; --mood: #B07A00;
+  --load-text: #A52E25; --focus-text: #066B94; --calm-text: #2B6C23; --sleep-text: #5146BF; --mood-text: #805900;
+  --sky-1: #BFD8F0; --sky-2: #DCE6F2; --sky-3: #F3E1D2; --sun: rgba(255, 220, 180, 0.55);
+
+  --background: var(--page);
+  --foreground: var(--text);
+  --card: var(--panel); --card-foreground: var(--text);
+  --popover: var(--panel-raised); --popover-foreground: var(--text);
+  --primary: var(--text); --primary-foreground: var(--page);
+  --secondary: var(--panel); --secondary-foreground: var(--text);
+  --muted: rgba(20, 22, 28, 0.06); --muted-foreground: var(--text-2);
+  --accent: rgba(20, 22, 28, 0.06); --accent-foreground: var(--text);
+  --destructive: #C2362B; --destructive-foreground: #FFFFFF;
+  --border: var(--edge); --input: rgba(20, 22, 28, 0.18); --ring: var(--focus);
+  --chart-1: var(--load); --chart-2: var(--calm); --chart-3: var(--mood); --chart-4: var(--sleep); --chart-5: var(--focus);
+  --sidebar: var(--page); --sidebar-foreground: var(--text); --sidebar-primary: var(--text); --sidebar-primary-foreground: var(--page);
+  --sidebar-accent: var(--muted); --sidebar-accent-foreground: var(--text); --sidebar-border: var(--edge); --sidebar-ring: var(--ring);
 }
+html[data-phase="afternoon"] { --sky-1: #A9CBEB; --sky-2: #C9DDF0; --sky-3: #E4EEF7; --sun: rgba(255, 245, 220, 0.6); }
 
 .dark {
-  --background: oklch(0.211 0.007 67);
-  --foreground: oklch(0.930 0.016 83);
-  --card: oklch(0.241 0.009 75);
-  --card-foreground: var(--foreground);
-  --popover: oklch(0.241 0.009 75);
-  --popover-foreground: var(--foreground);
-  --primary: oklch(0.718 0.109 55);
-  --primary-foreground: oklch(0.211 0.007 67);
-  --secondary: oklch(0.272 0.009 67);
-  --secondary-foreground: var(--foreground);
-  --muted: oklch(0.272 0.009 67);
-  --muted-foreground: oklch(0.700 0.021 77);
-  --accent: oklch(0.272 0.009 67);
-  --accent-foreground: var(--foreground);
-  --destructive: oklch(0.700 0.123 33);
-  --destructive-foreground: oklch(0.211 0.007 67);
-  --border: oklch(0.311 0.012 78);
-  --input: oklch(0.558 0.020 81);
-  --ring: oklch(0.718 0.109 55);
-  --clay: oklch(0.651 0.119 49);
-  --chart-1: oklch(0.651 0.119 49);
-  --chart-2: oklch(0.68 0.04 155);
-  --chart-3: oklch(0.66 0.04 75);
-  --chart-4: oklch(0.68 0.05 245);
-  --chart-5: oklch(0.7 0.05 90);
-  --sidebar: var(--background);
-  --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--muted);
-  --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--ring);
+  color-scheme: dark;
+  --page: #07080D;
+  --panel: rgba(255, 255, 255, 0.045);
+  --panel-raised: #15161C;
+  --edge: rgba(255, 255, 255, 0.08);
+  --text: #F4F3F1;
+  --text-2: rgba(244, 243, 241, 0.66);
+  --text-3: rgba(244, 243, 241, 0.66);
+  --load: #FF6B5B; --focus: #3FD0FF; --calm: #9BEA6A; --sleep: #8C83FF; --mood: #FFC54D;
+  --load-text: color-mix(in srgb, var(--load) 70%, white 30%); --focus-text: var(--focus); --calm-text: var(--calm); --sleep-text: var(--sleep); --mood-text: var(--mood);
+  --muted: rgba(255, 255, 255, 0.07); --accent: rgba(255, 255, 255, 0.07);
+  --destructive: #FF7A6E; --destructive-foreground: #170806;
+  --input: rgba(255, 255, 255, 0.16);
+}
+html[data-phase="evening"] { --sky-1: #2B2350; --sky-2: #7A4A6E; --sky-3: #E08A5F; --sun: rgba(255, 214, 170, 0.55); }
+html[data-phase="night"] { --sky-1: #0B0F24; --sky-2: #1C2142; --sky-3: #2E2A4F; --sun: rgba(170, 180, 255, 0.25); }
+
+/* Hard day: cooler, dimmer sky and desaturated data colours (spec "Hard day") */
+html[data-day="hard"] { --sun: rgba(255, 220, 190, 0.15); --sky-3: #C9D2DE; }
+html:not(.dark)[data-day="hard"] {
+  --load: #B5675D; --focus: #47869E; --calm: #668959; --sleep: #837ABB; --mood: #9B7D40;
+}
+html.dark[data-day="hard"] {
+  --load: #E88A7E; --focus: #7FC3DB; --calm: #A9CF8C; --sleep: #9A94E0; --mood: #DDBB78;
+  --sky-1: #121A2E; --sky-2: #2C3A5C; --sky-3: #55617E;
+}
+html[data-phase="night"][data-day="hard"] { --sky-1: #090C18; --sky-2: #141A2C; --sky-3: #1F2638; }
+
+/* Keep the evening glow above desktop data rings; auth and hard-day skies retain their placement. */
+@media (min-width: 960px) {
+  html[data-phase="evening"]:not([data-day="hard"]) .dashboard-sky .sky-sun { top: -120px; }
+}
+
+/* Hero marks sit directly on Sky; light rings need stronger colors than marks on panels. */
+.today-rings {
+  --hero-focus: var(--focus);
+  --hero-calm: var(--calm);
+  --hero-sleep: var(--sleep);
+}
+html:not(.dark) .today-rings {
+  --hero-focus: color-mix(in srgb, var(--focus) 75%, black);
+  --hero-calm: color-mix(in srgb, var(--calm) 75%, black);
+  --hero-sleep: color-mix(in srgb, var(--sleep) 75%, black);
 }
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
+  * { @apply border-border outline-ring/50; }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "tnum" 1;
   }
-  /* Headings use the serif; body text stays sans */
-  h1, h2 {
-    @apply font-serif font-normal tracking-tight;
-  }
+  h1 { @apply font-medium tracking-[-0.03em]; }
+  h2, h3 { @apply font-semibold tracking-[-0.01em]; }
 }
 
-/* ── Motion ──────────────────────────────────────────── */
-/* Only a quick fade remains. Everything else was removed for calm. */
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ringIn { from { stroke-dashoffset: var(--ring-full); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
 
 @layer utilities {
   .animate-fade-in-up { animation: fadeIn 0.2s ease-out both; }
+  .animate-ring-in { animation: ringIn 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
 
-  /* Small uppercase caption above a value or section */
-  .section-label {
-    font-size: 0.6875rem;
-    line-height: 1rem;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
+  /* Small caption above a value or section: sentence case, never all caps */
+  .section-label { font-size: 0.8125rem; line-height: 1.25rem; color: var(--text-2); font-weight: 500; }
+}
+
+/* Surfaces live in the components layer so utilities passed via className (rounded-*, bg-*, shadow-*) win */
+@layer components {
+  /* Glass widget: the one surface style for cards, lists and sheets */
+  .panel {
+    background: var(--panel);
+    border-radius: 1.5rem;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px var(--edge);
+    backdrop-filter: blur(24px);
   }
-
-  /* Underlined text field used where a full box would be too heavy */
-  .field-line {
+  .panel-raised {
+    background: var(--panel-raised);
+    border-radius: 1.5rem;
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+  /* Text fields on glass (replaces the old underline field) */
+  .glass-field {
+    background: var(--muted);
     border: 0;
-    border-bottom: 1px solid var(--input);
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
+    border-radius: 0.875rem;
+    box-shadow: inset 0 0 0 1px var(--edge);
   }
+}
+
+/* Scale chips use their panel width, not the viewport width. */
+.scale-picker { container-type: inline-size; }
+.scale-picker-grid { display: grid; grid-template-columns: repeat(5, minmax(44px, 1fr)); gap: 8px; }
+@container (min-width: 512px) {
+  .scale-picker-grid { grid-template-columns: repeat(10, minmax(44px, 1fr)); }
+}
+@container (max-width: 251px) {
+  .scale-picker-grid { grid-template-columns: repeat(4, minmax(44px, 1fr)); }
+}
+@container (max-width: 199px) {
+  .scale-picker-grid { grid-template-columns: repeat(3, minmax(44px, 1fr)); }
 }

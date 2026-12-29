@@ -1,8 +1,9 @@
 // Client-side data store wrapper for guest mode (localStorage)
-// Simple JSON get/set with MindOS namespacing
+// One persisted snapshot makes imports atomic; legacy per-table keys remain readable.
 
 import { format } from "date-fns"
 import { computeLoadScore, summarizeSessions } from "@/lib/cognitive-score"
+import { guestDataImportSchema, guestDataSchema } from "@/lib/guest-data-schema"
 
 export type Checkin = {
   date: string
@@ -66,11 +67,12 @@ const DEFAULT_SETTINGS: Settings = {
 }
 
 const NS = "mindos"
+const SNAPSHOT_KEY = `${NS}:data:v1`
 const keys = {
   checkins: `${NS}:checkins`,
   tasks: `${NS}:tasks`,
   journal: `${NS}:journal`,
-  sessions: `${NS}:focusSessions`,
+  focusSessions: `${NS}:focusSessions`,
   settings: `${NS}:settings`,
 }
 
@@ -78,31 +80,28 @@ type Listener = () => void
 const listeners = new Set<Listener>()
 
 export function subscribe(listener: Listener) {
+  const first = listeners.size === 0
   listeners.add(listener)
-  return () => listeners.delete(listener)
+  if (first && typeof window !== "undefined") window.addEventListener?.("storage", handleStorageChange)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0 && typeof window !== "undefined") window.removeEventListener?.("storage", handleStorageChange)
+  }
 }
 
 function notify() {
   listeners.forEach(l => l())
 }
 
-function read<T>(key: string, fallback: T): T {
+function read<T>(key: keyof typeof keys, fallback: T): T {
   if (typeof window === "undefined") return fallback
   try {
-    const raw = window.localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
+    const snapshot = window.localStorage.getItem(SNAPSHOT_KEY)
+    if (snapshot) return guestDataSchema.parse(JSON.parse(snapshot))[key] as T
+    const raw = window.localStorage.getItem(keys[key])
+    return raw ? guestDataSchema.shape[key].parse(JSON.parse(raw)) as T : fallback
   } catch {
     return fallback
-  }
-}
-
-function write<T>(key: string, value: T) {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value))
-    notify()
-  } catch {
-    // ignore
   }
 }
 
@@ -113,10 +112,56 @@ let cacheJournal: JournalEntry[] | null = null
 let cacheSessions: FocusSession[] | null = null
 let cacheSettings: Settings | null = null
 
+function handleStorageChange(event: StorageEvent) {
+  if (event.storageArea && event.storageArea !== window.localStorage) return
+  if (event.key !== null && event.key !== SNAPSHOT_KEY && !Object.values(keys).includes(event.key)) return
+  cacheCheckins = cacheTasks = cacheJournal = cacheSessions = null
+  cacheSettings = null
+  notify()
+}
+
+export class GuestStorageError extends Error {
+  constructor() {
+    super("Could not save to browser storage. Your changes have not been saved. Free some space or allow storage for this site, then try again.")
+    this.name = "GuestStorageError"
+  }
+}
+
+// Publish new snapshots only after persistence succeeds. A failed write leaves caches and
+// subscribers untouched, so callers can retain their draft and safely offer a retry.
+function commit(updates: Partial<ReturnType<typeof exportAll>>) {
+  let current = exportAll()
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(SNAPSHOT_KEY)
+      // Merge with the latest persisted state so a task save cannot overwrite another
+      // tab's journal or settings. The merged result is validated before any write.
+      if (raw) current = { ...current, ...JSON.parse(raw) }
+    } catch {
+      throw new GuestStorageError()
+    }
+  }
+  const parsed = guestDataSchema.safeParse({ ...current, ...updates })
+  if (!parsed.success) throw new Error("Some values are invalid. Check your input and try again. Your changes have not been saved.")
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(parsed.data))
+    } catch {
+      throw new GuestStorageError()
+    }
+  }
+  cacheCheckins = parsed.data.checkins
+  cacheTasks = parsed.data.tasks
+  cacheJournal = parsed.data.journal
+  cacheSessions = parsed.data.focusSessions
+  cacheSettings = parsed.data.settings
+  notify()
+}
+
 // Checkins
 export function listCheckins(): Checkin[] {
   if (cacheCheckins) return cacheCheckins
-  cacheCheckins = read<Checkin[]>(keys.checkins, [])
+  cacheCheckins = read<Checkin[]>("checkins", [])
   return cacheCheckins
 }
 
@@ -133,8 +178,7 @@ export function upsertTodayCheckin(c: Omit<Checkin, "date"> & { date?: string })
   }
   // New array each time: useSyncExternalStore only re-renders when the snapshot's identity changes
   const updated = idx >= 0 ? all.map((x, i) => (i === idx ? next : x)) : [...all, next]
-  cacheCheckins = updated
-  write(keys.checkins, updated)
+  commit({ checkins: updated })
   return next
 }
 
@@ -176,13 +220,12 @@ export function computeGuestLoad(date: string, checkin: Checkin | undefined, ses
 // Tasks
 export function listTasks(): Task[] {
   if (cacheTasks) return cacheTasks
-  cacheTasks = read<Task[]>(keys.tasks, [])
+  cacheTasks = read<Task[]>("tasks", [])
   return cacheTasks
 }
 
 function saveTasks(tasks: Task[]) {
-  cacheTasks = tasks
-  write(keys.tasks, tasks)
+  commit({ tasks })
 }
 
 export function addTask(t: Omit<Task, "id" | "createdAt" | "updatedAt">) {
@@ -233,12 +276,11 @@ export function topTasksForToday(limit = 3): Task[] {
 // Journal
 export function listJournal(): JournalEntry[] {
   if (cacheJournal) return cacheJournal
-  cacheJournal = read<JournalEntry[]>(keys.journal, [])
+  cacheJournal = read<JournalEntry[]>("journal", [])
   return cacheJournal
 }
 export function saveJournal(entries: JournalEntry[]) {
-  cacheJournal = entries
-  write(keys.journal, entries)
+  commit({ journal: entries })
 }
 export function addJournalEntry(e: Omit<JournalEntry, "id" | "createdAt">) {
   const all = listJournal()
@@ -261,12 +303,11 @@ export function deleteJournalEntryLocal(id: string) {
 // Focus sessions
 export function listSessions(): FocusSession[] {
   if (cacheSessions) return cacheSessions
-  cacheSessions = read<FocusSession[]>(keys.sessions, [])
+  cacheSessions = read<FocusSession[]>("focusSessions", [])
   return cacheSessions
 }
 function saveSessions(s: FocusSession[]) {
-  cacheSessions = s
-  write(keys.sessions, s)
+  commit({ focusSessions: s })
 }
 export function startSessionLocal(s: Omit<FocusSession, "id" | "distractions">) {
   const created: FocusSession = { ...s, id: crypto.randomUUID(), distractions: 0 }
@@ -308,43 +349,35 @@ export function exportAll() {
   }
 }
 
-export function importAll(data: {
-  checkins?: Checkin[]
-  tasks?: Task[]
-  journal?: JournalEntry[]
-  focusSessions?: FocusSession[]
-  settings?: Settings
-}) {
-  if (data.checkins) { cacheCheckins = data.checkins; write(keys.checkins, data.checkins) }
-  if (data.tasks) { cacheTasks = data.tasks; write(keys.tasks, data.tasks) }
-  if (data.journal) { cacheJournal = data.journal; write(keys.journal, data.journal) }
-  if (data.focusSessions) { cacheSessions = data.focusSessions; write(keys.sessions, data.focusSessions) }
-  if (data.settings) { cacheSettings = data.settings; write(keys.settings, data.settings) }
+export function importAll(data: unknown) {
+  const parsed = guestDataImportSchema.safeParse(data)
+  if (!parsed.success) {
+    throw new Error("Invalid MindOS guest backup. Check the file's fields, dates and values. Your existing data has not been changed.")
+  }
+  commit(parsed.data)
 }
 
 export function resetAll() {
-  cacheCheckins = []
-  cacheTasks = []
-  cacheJournal = []
-  cacheSessions = []
-  cacheSettings = DEFAULT_SETTINGS
-  write(keys.checkins, cacheCheckins)
-  write(keys.tasks, cacheTasks)
-  write(keys.journal, cacheJournal)
-  write(keys.sessions, cacheSessions)
-  write(keys.settings, cacheSettings)
+  commit({ checkins: [], tasks: [], journal: [], focusSessions: [], settings: DEFAULT_SETTINGS })
+  // The empty snapshot is already committed. Also erase records left by older versions.
+  if (typeof window !== "undefined") {
+    try {
+      Object.values(keys).forEach(key => window.localStorage.removeItem(key))
+    } catch {
+      throw new Error("Your data was reset, but older browser records could not be erased. Clear this site's stored data in your browser to finish.")
+    }
+  }
 }
 
 export function getSettings() {
   if (typeof window === "undefined") return DEFAULT_SETTINGS
   if (cacheSettings) return cacheSettings
-  cacheSettings = read<Settings>(keys.settings, DEFAULT_SETTINGS)
+  cacheSettings = read<Settings>("settings", DEFAULT_SETTINGS)
   return cacheSettings
 }
 
 export function updateSettings(updates: Partial<Settings>) {
   const current = getSettings()
-  cacheSettings = { ...current, ...updates }
-  write(keys.settings, cacheSettings)
+  commit({ settings: { ...current, ...updates } })
   return cacheSettings
 }
